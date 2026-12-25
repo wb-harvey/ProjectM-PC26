@@ -23,6 +23,7 @@ public:
     float midAtt{0.f};
     float treb{0.f};
     float trebAtt{0.f};
+    float trebAbsolute{0.f}; //!< Treble loudness as measured, not relative to previous frames.
 
     float vol{0.f};
     float volAtt{0.f};

@@ -159,9 +159,6 @@ void FinalComposite::InitializeMesh(const PresetState& presetState)
         return;
     }
 
-    float const halfTexelWidth = 0.5f / static_cast<float>(presetState.renderContext.viewportSizeX);
-    float const halfTexelHeight = 0.5f / static_cast<float>(presetState.renderContext.viewportSizeY);
-
     float const dividedByX = 1.0f / static_cast<float>(compositeGridWidth - 2);
     float const dividedByY = 1.0f / static_cast<float>(compositeGridHeight - 2);
 
@@ -251,8 +248,10 @@ void FinalComposite::InitializeMesh(const PresetState& presetState)
                     ang = PI * 0.0f;
                 }
             }
-            vertex.u = u + halfTexelWidth;
-            vertex.v = v + halfTexelHeight;
+            // Milkdrop moves the vertices by half a texel to exactly hit the pixel centers in Direct3D 9.
+            // In OpenGL, this is already the case without any offset.
+            vertex.u = u;
+            vertex.v = v;
 
             vertex.radius = rad;
             vertex.angle = ang;

@@ -6,7 +6,7 @@ uniform sampler2D texture_sampler;
 uniform vec4 _c0; // source texsize (.xy), and inverse (.zw)
 uniform vec4 _c1; // w1..w4
 uniform vec4 _c2; // d1..d4
-uniform vec4 _c3; // scale, bias, w_div
+uniform vec4 _c3; // scale, bias, w_div, offset in source pixels
 
 out vec4 color;
 
@@ -29,7 +29,9 @@ void main(){
     // pixels.
 
     // + moves blur UP, LEFT by 1-pixel increments
-    vec2 uv2 = fragment_texture.xy + srctexsize.zw*vec2(1.0,1.0);
+    // Milkdrop always adds one pixel here, half of which only makes up for Direct3D 9 placing pixel centers
+    // at the top left corner. In OpenGL, the first blur level must not be moved to end up in the same place.
+    vec2 uv2 = fragment_texture.xy + srctexsize.zw*_c3.w;
 
     vec3 blur =
     (texture(texture_sampler, uv2 + vec2(d1 * srctexsize.z, 0)).xyz +

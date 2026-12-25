@@ -34,7 +34,7 @@ void Border::Draw(const PerFrameContext& presetPerFrameContext)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     m_presetState.untexturedShader.Bind();
-    m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
+    m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
     m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
 
     std::array<Point, 4> vertices{};
@@ -47,7 +47,12 @@ void Border::Draw(const PerFrameContext& presetPerFrameContext)
 
         if (a > 0.001f)
         {
-            glVertexAttrib4f(1, r, g, b, a);
+            // Values outside of 0..1 wrap around in Milkdrop, some presets rely on it.
+            glVertexAttrib4f(1,
+                             Renderer::color_modulo(r),
+                             Renderer::color_modulo(g),
+                             Renderer::color_modulo(b),
+                             Renderer::color_modulo(a));
 
             float innerRadius = (border == 0) ? 1.0f - outerBorderSize : 1.0f - outerBorderSize - innerBorderSize;
             float outerRadius = (border == 0) ? 1.0f : 1.0f - outerBorderSize;

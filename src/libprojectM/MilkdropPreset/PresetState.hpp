@@ -157,6 +157,18 @@ public:
 
     static const glm::mat4 orthogonalProjection;        //!< Projection matrix that transforms DirectX screen-space coordinates into the OpenGL coordinate frame.
     static const glm::mat4 orthogonalProjectionFlipped; //!< Projection matrix that transforms DirectX screen-space coordinates into the OpenGL coordinate frame.
+
+    /**
+     * @brief Updates the pixel-aligned projection matrices for the current viewport size.
+     *
+     * Direct3D 9 has its pixel centers on whole coordinates, OpenGL between them. Everything Milkdrop draws into
+     * the main image thus appears half a pixel further to the right and bottom than the same coordinates in OpenGL.
+     * As this image is fed back into the next frame, the difference adds up and changes the look of many presets.
+     */
+    void UpdatePixelAlignedProjections();
+
+    glm::mat4 pixelAlignedProjection{1.0f};        //!< Same as orthogonalProjection, but with Direct3D 9 pixel alignment.
+    glm::mat4 pixelAlignedProjectionFlipped{1.0f}; //!< Same as orthogonalProjectionFlipped, but with Direct3D 9 pixel alignment.
 };
 
 } // namespace MilkdropPreset

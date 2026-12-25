@@ -45,7 +45,7 @@ void DarkenCenter::Draw()
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     m_presetState.untexturedShader.Bind();
-    m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
+    m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
     m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
 
     glDrawArrays(GL_TRIANGLE_FAN, 0, 6);

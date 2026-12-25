@@ -13,6 +13,19 @@ namespace MilkdropPreset {
 const glm::mat4 PresetState::orthogonalProjection = glm::ortho(-1.0f, 1.0f, 1.0f, -1.0f, -40.0f, 40.0f);
 const glm::mat4 PresetState::orthogonalProjectionFlipped = glm::ortho(-1.0f, 1.0f, -1.0f, 1.0f, -40.0f, 40.0f);
 
+void PresetState::UpdatePixelAlignedProjections()
+{
+    // Slightly less than half a pixel, so shapes ending exactly at the left or top border still cover the outermost pixels.
+    constexpr float offset = 0.499f * 2.0f;
+    auto const alignment = glm::translate(glm::mat4(1.0f),
+                                          glm::vec3(offset / static_cast<float>(renderContext.viewportSizeX),
+                                                    -offset / static_cast<float>(renderContext.viewportSizeY),
+                                                    0.0f));
+
+    pixelAlignedProjection = alignment * orthogonalProjection;
+    pixelAlignedProjectionFlipped = alignment * orthogonalProjectionFlipped;
+}
+
 PresetState::PresetState()
     : globalMemory(projectm_eval_memory_buffer_create())
 {

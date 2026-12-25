@@ -90,7 +90,7 @@ void MotionVectors::Draw(const PerFrameContext& presetPerFrameContext, std::shar
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     m_motionVectorShader.Bind();
-    m_motionVectorShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
+    m_motionVectorShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
     m_motionVectorShader.SetUniformFloat("length_multiplier", static_cast<float>(*presetPerFrameContext.mv_l));
     m_motionVectorShader.SetUniformFloat("minimum_length", minimumLength);
 
@@ -99,10 +99,10 @@ void MotionVectors::Draw(const PerFrameContext& presetPerFrameContext, std::shar
     motionTexture->Bind(0, m_sampler);
 
     glVertexAttrib4f(1,
-                     static_cast<float>(*presetPerFrameContext.mv_r),
-                     static_cast<float>(*presetPerFrameContext.mv_g),
-                     static_cast<float>(*presetPerFrameContext.mv_b),
-                     static_cast<float>(*presetPerFrameContext.mv_a));
+                     Renderer::color_modulo(*presetPerFrameContext.mv_r),
+                     Renderer::color_modulo(*presetPerFrameContext.mv_g),
+                     Renderer::color_modulo(*presetPerFrameContext.mv_b),
+                     Renderer::color_modulo(*presetPerFrameContext.mv_a));
 
     glBindVertexArray(m_vaoID);
     glBindBuffer(GL_ARRAY_BUFFER, m_vboID);

@@ -26,6 +26,7 @@ uniform float warpTime;
 uniform float warpScaleInverse;
 uniform vec4 warpFactors;
 uniform float decay;
+uniform vec2 halfPixel; // Half the size of a pixel in texture coordinates
 
 out vec4 frag_COLOR;
 out vec4 frag_TEXCOORD0;
@@ -38,8 +39,10 @@ void main() {
     float zoom2Inverse = 1.0 / zoom2;
 
     // Initial texture coordinates, with built-in zoom factor
-    float u = pos.x * aspectX * 0.5 * zoom2Inverse + 0.5;
-    float v = pos.y * aspectY * 0.5 * zoom2Inverse + 0.5;
+    // Direct3D 9 has its pixel centers on whole coordinates, so in Milkdrop the pixel in the middle of the image
+    // is exactly on the zoom/rotation center. Half a pixel is removed here and added again at the end to match this.
+    float u = (pos.x * 0.5 - halfPixel.x) * aspectX * zoom2Inverse + 0.5;
+    float v = (pos.y * 0.5 - halfPixel.y) * aspectY * zoom2Inverse + 0.5;
 
     // original UV coordinates
     vec2 uv_original = vec2(pos.x * 0.5 + 0.5,
@@ -71,6 +74,10 @@ void main() {
     // Undo aspect ratio fix
     u = (u - 0.5) * invAspectX + 0.5;
     v = (v - 0.5) * invAspectY + 0.5;
+
+    // Final half-texel offset
+    u += halfPixel.x;
+    v += halfPixel.y;
 
     frag_COLOR = vec4(decay, decay, decay, 1.0);
     frag_TEXCOORD0.xy = vec2(u, v);

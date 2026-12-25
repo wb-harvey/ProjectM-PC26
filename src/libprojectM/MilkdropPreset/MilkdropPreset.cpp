@@ -87,6 +87,8 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
         m_isFirstFrame = true;
     }
 
+    m_state.UpdatePixelAlignedProjections();
+
     m_state.mainTexture = m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0);
 
     // First evaluate per-frame code

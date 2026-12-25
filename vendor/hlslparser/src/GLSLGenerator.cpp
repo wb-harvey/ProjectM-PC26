@@ -108,6 +108,31 @@ static int GetFunctionArguments(HLSLFunctionCall* functionCall, HLSLExpression* 
     return numArguments;
 }
 
+static bool IsFloatVectorOrScalar(const HLSLType& type)
+{
+    return !type.array && type.baseType >= HLSLBaseType_Float && type.baseType <= HLSLBaseType_Float4;
+}
+
+static bool IsNonZeroLiteral(const HLSLExpression* expression)
+{
+    if (expression->nodeType != HLSLNodeType_LiteralExpression)
+    {
+        return false;
+    }
+    const HLSLLiteralExpression* literal = static_cast<const HLSLLiteralExpression*>(expression);
+    return literal->type == HLSLBaseType_Float ? literal->fValue != 0.0f : literal->iValue != 0;
+}
+
+/* True if the expression can be written twice without repeating a side effect. */
+static bool IsSimpleLValue(const HLSLExpression* expression)
+{
+    while (expression->nodeType == HLSLNodeType_MemberAccess)
+    {
+        expression = static_cast<const HLSLMemberAccess*>(expression)->object;
+    }
+    return expression->nodeType == HLSLNodeType_IdentifierExpression;
+}
+
 GLSLGenerator::GLSLGenerator() :
     m_writer(/* writeFileNames= */ false)
 {
@@ -142,6 +167,9 @@ GLSLGenerator::GLSLGenerator() :
     m_acosFunction[0]           = 0;
     m_asinFunction[0]           = 0;
     m_altMultFunction[0]        = 0;
+    m_altDivFunction[0]         = 0;
+    m_altNormalizeFunction[0]   = 0;
+    m_altPowFunction[0]         = 0;
     m_outputPosition            = false;
     m_outputTargets             = 0;
 }
@@ -172,6 +200,9 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
 	ChooseUniqueName( "acos", m_acosFunction, sizeof( m_acosFunction ) );
 	ChooseUniqueName( "asin", m_asinFunction, sizeof( m_asinFunction ) );
 	ChooseUniqueName( "mult", m_altMultFunction, sizeof( m_altMultFunction ) );
+	ChooseUniqueName( "divd", m_altDivFunction, sizeof( m_altDivFunction ) );
+	ChooseUniqueName( "normalize_dx", m_altNormalizeFunction, sizeof( m_altNormalizeFunction ) );
+	ChooseUniqueName( "pow_dx", m_altPowFunction, sizeof( m_altPowFunction ) );
 
     for (int i = 0; i < s_numReservedWords; ++i)
     {
@@ -453,6 +484,31 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         m_writer.WriteLine(0, "mat3 %s(mat3 x, mat3 y) { return x * y; }", m_altMultFunction);
         m_writer.WriteLine(0, "mat4 %s(mat4 x, mat4 y) { return x * y; }", m_altMultFunction);
 
+        /* Shader model 3 divides by multiplying with the reciprocal, so 0/0 is 0 and not NaN.
+         * Dividing by zero returns a very large number instead of infinity, because GLSL's own
+         * operations (matrix products, dot(), mix()) would turn "infinity * 0" into NaN again. */
+        m_writer.WriteLine(0, "float %s(float x, float y) { return (x == 0.0) ? 0.0 : ((y == 0.0) ? x * 1.0e30 : x / y); }", m_altDivFunction);
+        /* normalize() is x * rsq(dot(x, x)), so a zero vector stays zero. */
+        m_writer.WriteLine(0, "float %s(float x) { return sign(x); }", m_altNormalizeFunction);
+        /* pow() is exp2(y * log2(x)), so an exponent of 0 always results in 1. */
+        m_writer.WriteLine(0, "float %s(float x, float y) { return (y == 0.0) ? 1.0 : pow(x, y); }", m_altPowFunction);
+        const char* components[] = { "x", "y", "z", "w" };
+        for (int size = 2; size <= 4; ++size)
+        {
+            std::string div;
+            std::string power;
+            for (int i = 0; i < size; ++i)
+            {
+                std::string const args = std::string(i > 0 ? ", " : "") + "%s(x." + components[i] + ", y." + components[i] + ")";
+                std::string const divArgs = std::string(args).replace(args.find("%s"), 2, m_altDivFunction);
+                std::string const powArgs = std::string(args).replace(args.find("%s"), 2, m_altPowFunction);
+                div += divArgs;
+                power += powArgs;
+            }
+            m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_altDivFunction, size, size, size, div.c_str());
+            m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_altPowFunction, size, size, size, power.c_str());
+            m_writer.WriteLine(0, "vec%d %s(vec%d x) { float d = dot(x, x); return (d == 0.0) ? vec%d(0.0) : x * inversesqrt(d); }", size, m_altNormalizeFunction, size, size);
+        }
     }
 
     m_writer.WriteLine(0, "vec2  %s(float x) { return  vec2(x, x); }", m_scalarSwizzle2Function);
@@ -793,6 +849,30 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
                         m_writer.Write(")");
                         handled = true;
                     }
+                    else if (binaryExpression->binaryOp == HLSLBinaryOp_Div &&
+                             IsFloatVectorOrScalar(binaryExpression->expressionType) &&
+                             !IsNonZeroLiteral(binaryExpression->expression2)) {
+                        m_writer.Write("%s(", m_altDivFunction);
+                        OutputExpression(binaryExpression->expression1, dstType1);
+                        m_writer.Write(", ");
+                        OutputExpression(binaryExpression->expression2, dstType2);
+                        m_writer.Write(")");
+                        handled = true;
+                    }
+                    else if ((binaryExpression->binaryOp == HLSLBinaryOp_MulAssign ||
+                              binaryExpression->binaryOp == HLSLBinaryOp_DivAssign) &&
+                             IsFloatVectorOrScalar(binaryExpression->expressionType) &&
+                             IsFloatVectorOrScalar(binaryExpression->expression1->expressionType) &&
+                             IsSimpleLValue(binaryExpression->expression1)) {
+                        m_writer.Write("(");
+                        OutputExpression(binaryExpression->expression1);
+                        m_writer.Write(" = %s(", binaryExpression->binaryOp == HLSLBinaryOp_MulAssign ? m_altMultFunction : m_altDivFunction);
+                        OutputExpression(binaryExpression->expression1);
+                        m_writer.Write(", ");
+                        OutputExpression(binaryExpression->expression2, dstType2);
+                        m_writer.Write("))");
+                        handled = true;
+                    }
                 }
 
                 if (!handled) {
@@ -1089,7 +1169,7 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             // Other cases, including variable exponent arguments, will still call pow().
             if (!handled)
             {
-                m_writer.Write("pow(abs(");
+                m_writer.Write("%s(abs(", (m_options.flags & Flag_AlternateNanPropagation) ? m_altPowFunction : "pow");
                 OutputExpression(argument[0], &functionCall->function->returnType);
                 m_writer.Write("),");
                 OutputExpression(argument[1], &functionCall->function->returnType);
@@ -1112,6 +1192,38 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             m_writer.Write("*exp2(");
             OutputExpression(argument[1], &functionCall->function->returnType);
             m_writer.Write("))");
+            handled = true;
+        }
+
+        else if (String_Equal(functionName, "normalize") && (m_options.flags & Flag_AlternateNanPropagation))
+        {
+            m_writer.Write("%s(", m_altNormalizeFunction);
+            OutputExpressionList(functionCall->argument, functionCall->function->argument);
+            m_writer.Write(")");
+            handled = true;
+        }
+        else if (String_Equal(functionName, "all"))
+        {
+            /* GLSL only knows all() for bool vectors, HLSL tests any type for "not zero". */
+            HLSLExpression* argument[1];
+            if (GetFunctionArguments(functionCall, argument, 1) != 1)
+            {
+                Error("%s expects 1 argument", functionName);
+                return;
+            }
+            const HLSLType& type = functionCall->function->argument->type;
+            if (IsScalarType(type))
+            {
+                m_writer.Write("bool(");
+                OutputExpression(argument[0], &type);
+                m_writer.Write(")");
+            }
+            else
+            {
+                m_writer.Write("all(bvec%d(", baseTypeDescriptions[type.baseType].numComponents);
+                OutputExpression(argument[0], &type);
+                m_writer.Write("))");
+            }
             handled = true;
         }
 

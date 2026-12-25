@@ -203,12 +203,12 @@ void BlurTexture::Update(const Renderer::Texture& sourceTexture, const PerFrameC
             //float4 _c0; // source texsize (.xy), and inverse (.zw)
             //float4 _c1; // w1..w4
             //float4 _c2; // d1..d4
-            //float4 _c3; // scale, bias, w_div, 0
+            //float4 _c3; // scale, bias, w_div, offset in source pixels
             //-------------------------------------
             m_blur1Shader.SetUniformFloat4("_c0", {srcWidth, srcHeight, 1.0f / srcWidth, 1.0f / srcHeight});
             m_blur1Shader.SetUniformFloat4("_c1", {w1, w2, w3, w4});
             m_blur1Shader.SetUniformFloat4("_c2", {d1, d2, d3, d4});
-            m_blur1Shader.SetUniformFloat4("_c3", {scaleNow, biasNow, w_div, 0.0});
+            m_blur1Shader.SetUniformFloat4("_c3", {scaleNow, biasNow, w_div, pass == 0 ? 0.0f : 1.0f});
         }
         else
         {

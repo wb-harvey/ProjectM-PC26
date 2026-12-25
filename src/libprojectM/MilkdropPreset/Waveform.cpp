@@ -55,7 +55,7 @@ void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
     glLineWidth(1);
 
     m_presetState.untexturedShader.Bind();
-    m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjectionFlipped);
+    m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjectionFlipped);
     m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
 
     glBindVertexArray(m_vaoID);
@@ -125,6 +125,13 @@ void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
 
             glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(Point) * smoothedWave.size(), smoothedWave.data());
             glDrawArrays(drawType, 0, static_cast<GLsizei>(smoothedWave.size()));
+
+            if (drawType != GL_POINTS)
+            {
+                // Direct3D 9 also draws the last pixel of each line segment, while OpenGL leaves it out.
+                // Without it, a small wave with segments shorter than a pixel would be invisible.
+                glDrawArrays(GL_POINTS, 1, static_cast<GLsizei>(smoothedWave.size()) - 1);
+            }
         }
     }
 
@@ -136,24 +143,24 @@ void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
     Renderer::Shader::Unbind();
 }
 
-void Waveform::ModulateOpacityByVolume(const PerFrameContext& presetPerFrameContext)
+void Waveform::ModulateOpacityByVolume()
 {
     //modulate volume by opacity
     //
     //set an upper and lower bound and linearly
     //calculate the opacity from 0=lower to 1=upper
     //based on current volume
-    if (m_presetState.audioData.vol <= m_presetState.modWaveAlphaStart)
+    //
+    //the result scales the opacity calculated so far, and is only limited to 0..1 later on
+    float const range = m_presetState.modWaveAlphaEnd - m_presetState.modWaveAlphaStart;
+    float const volume = m_presetState.audioData.vol - m_presetState.modWaveAlphaStart;
+    if (std::fabs(range) < 0.0001f)
     {
-        m_tempAlpha = 0.0;
-    }
-    else if (m_presetState.audioData.vol >= m_presetState.modWaveAlphaEnd)
-    {
-        m_tempAlpha = static_cast<float>(*presetPerFrameContext.wave_a);
+        m_tempAlpha = (volume > 0.0f && m_tempAlpha > 0.0f) ? 1.0f : 0.0f;
     }
     else
     {
-        m_tempAlpha = static_cast<float>(*presetPerFrameContext.wave_a) * ((m_presetState.audioData.vol - m_presetState.modWaveAlphaStart) / (m_presetState.modWaveAlphaEnd - m_presetState.modWaveAlphaStart));
+        m_tempAlpha *= volume / range;
     }
 }
 
@@ -163,62 +170,23 @@ void Waveform::MaximizeColors(const PerFrameContext& presetPerFrameContext)
     //
     //forces max color value to 1.0 and scales
     // the rest accordingly
-    int texsize = std::max(m_presetState.renderContext.viewportSizeX, m_presetState.renderContext.viewportSizeY);
-
-    if (m_mode == WaveformMode::CenteredSpiro || m_mode == WaveformMode::ExplosiveHash)
+    // Milkdrop's code reduces the opacity of modes 2, 3 and 5 only if the canvas is exactly 256, 512, 1024 or
+    // 2048 pixels wide. The canvas has the size of the window, so in practice the opacity is used as it is.
+    if (m_mode == WaveformMode::XYOscillationSpiral)
     {
-        if (texsize <= 256)
-        {
-            m_tempAlpha *= 0.07f;
-        }
-        else if (texsize <= 512)
-        {
-            m_tempAlpha *= 0.09f;
-        }
-        else if (texsize <= 1024)
-        {
-            m_tempAlpha *= 0.11f;
-        }
-        else if (texsize <= 2048)
-        {
-            m_tempAlpha *= 0.13f;
-        }
-        else
-        {
-            // For larger screens, e.g. 4K
-            m_tempAlpha *= 0.15f;
-        }
+        m_tempAlpha *= 1.25f;
     }
     else if (m_mode == WaveformMode::CenteredSpiroVolume)
     {
-        if (texsize <= 256)
-        {
-            m_tempAlpha *= 0.075f;
-        }
-        else if (texsize <= 512)
-        {
-            m_tempAlpha *= 0.15f;
-        }
-        else if (texsize <= 1024)
-        {
-            m_tempAlpha *= 0.22f;
-        }
-        else if (texsize <= 2048)
-        {
-            m_tempAlpha *= 0.33f;
-        }
-        else
-        {
-            // For larger screens, e.g. 4K
-            m_tempAlpha *= 0.44f;
-        }
         m_tempAlpha *= 1.3f;
-        m_tempAlpha *= std::pow(m_presetState.audioData.treb, 2.0f);
+        // Milkdrop uses the absolute treble level here, which is well above 1 with most music.
+        // The relative level is the lower limit, so the wave stays visible if there's hardly any treble.
+        m_tempAlpha *= std::pow(std::max(m_presetState.audioData.trebAbsolute, m_presetState.audioData.treb), 2.0f);
     }
 
     if (m_presetState.modWaveAlphaByvolume)
     {
-        ModulateOpacityByVolume(presetPerFrameContext);
+        ModulateOpacityByVolume();
     }
 
     if (m_tempAlpha < 0.0f)
@@ -231,9 +199,9 @@ void Waveform::MaximizeColors(const PerFrameContext& presetPerFrameContext)
         m_tempAlpha = 1.0f;
     }
 
-    float waveR{static_cast<float>(*presetPerFrameContext.wave_r)};
-    float waveG{static_cast<float>(*presetPerFrameContext.wave_g)};
-    float waveB{static_cast<float>(*presetPerFrameContext.wave_b)};
+    float waveR{std::min(std::max(static_cast<float>(*presetPerFrameContext.wave_r), 0.0f), 1.0f)};
+    float waveG{std::min(std::max(static_cast<float>(*presetPerFrameContext.wave_g), 0.0f), 1.0f)};
+    float waveB{std::min(std::max(static_cast<float>(*presetPerFrameContext.wave_b), 0.0f), 1.0f)};
 
     if (*presetPerFrameContext.wave_brighten > 0)
     {

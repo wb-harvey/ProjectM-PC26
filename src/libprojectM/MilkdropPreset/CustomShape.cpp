@@ -193,8 +193,9 @@ void CustomShape::Draw()
         if (static_cast<int>(*m_perFrameContext.textured) != 0)
         {
             m_presetState.texturedShader.Bind();
-            m_presetState.texturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
+            m_presetState.texturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
             m_presetState.texturedShader.SetUniformInt("texture_sampler", 0);
+            m_presetState.texturedShader.SetUniformFloat("texture_alpha", 0.0f);
 
             // Textured shape, either main texture or texture from "image" key
             auto textureAspectY = m_presetState.renderContext.aspectY;
@@ -209,6 +210,7 @@ void CustomShape::Draw()
                 if (!desc.Empty())
                 {
                     desc.Bind(0, m_presetState.texturedShader);
+                    m_presetState.texturedShader.SetUniformFloat("texture_alpha", 1.0f);
                     textureAspectY = 1.0f;
                 }
                 else
@@ -221,6 +223,9 @@ void CustomShape::Draw()
 
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            // Milkdrop always uses linear filtering here. The main texture defaults to nearest.
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
             for (int i = 1; i < sides + 1; i++)
             {
@@ -252,7 +257,7 @@ void CustomShape::Draw()
             glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(TexturedPoint) * (sides + 2), vertexData.data());
 
             m_presetState.untexturedShader.Bind();
-            m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
+            m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
             m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
 
             glBindVertexArray(m_vaoIdUntextured);
@@ -271,14 +276,14 @@ void CustomShape::Draw()
             }
 
             m_presetState.untexturedShader.Bind();
-            m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
+            m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
             m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
 
             glVertexAttrib4f(1,
-                             static_cast<float>(*m_perFrameContext.border_r),
-                             static_cast<float>(*m_perFrameContext.border_g),
-                             static_cast<float>(*m_perFrameContext.border_b),
-                             static_cast<float>(*m_perFrameContext.border_a));
+                             Renderer::color_modulo(*m_perFrameContext.border_r),
+                             Renderer::color_modulo(*m_perFrameContext.border_g),
+                             Renderer::color_modulo(*m_perFrameContext.border_b),
+                             Renderer::color_modulo(*m_perFrameContext.border_a));
             glLineWidth(1);
 #ifndef USE_GLES
             glEnable(GL_LINE_SMOOTH);

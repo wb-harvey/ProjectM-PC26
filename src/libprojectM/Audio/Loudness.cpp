@@ -21,6 +21,11 @@ auto Loudness::CurrentRelative() const -> float
     return m_currentRelative;
 }
 
+auto Loudness::Current() const -> float
+{
+    return m_current;
+}
+
 auto Loudness::AverageRelative() const -> float
 {
     return m_averageRelative;

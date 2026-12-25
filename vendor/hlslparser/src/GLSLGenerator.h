@@ -168,6 +168,9 @@ private:
     char                m_acosFunction[64];
     char                m_asinFunction[64];
     char                m_altMultFunction[64];
+    char                m_altDivFunction[64];
+    char                m_altNormalizeFunction[64];
+    char                m_altPowFunction[64];
 
     bool                m_error;
 

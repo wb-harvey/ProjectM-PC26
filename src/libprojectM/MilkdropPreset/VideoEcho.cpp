@@ -60,6 +60,8 @@ void VideoEcho::Draw()
         {
             m_shade[i][k] /= max;
             m_shade[i][k] = 0.5f + 0.5f * m_shade[i][k];
+            // The preset decides how much of the hue shader is visible, with 0 not changing the colors at all.
+            m_shade[i][k] = m_shade[i][k] * m_presetState.shader + (1.0f - m_presetState.shader);
         }
 
         m_vertices[i].r = m_shade[i][0];
@@ -71,6 +73,7 @@ void VideoEcho::Draw()
     m_presetState.texturedShader.Bind();
     m_presetState.texturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
     m_presetState.texturedShader.SetUniformInt("texture_sampler", 0);
+    m_presetState.texturedShader.SetUniformFloat("texture_alpha", 0.0f);
 
     auto mainTexture = m_presetState.mainTexture.lock();
     if (mainTexture)

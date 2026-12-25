@@ -79,6 +79,7 @@ auto PCM::GetFrameAudioData() const -> FrameAudioData
     data.bass = m_bass.CurrentRelative();
     data.mid = m_middles.CurrentRelative();
     data.treb = m_treble.CurrentRelative();
+    data.trebAbsolute = m_treble.Current();
 
     data.bassAtt = m_bass.AverageRelative();
     data.midAtt = m_middles.AverageRelative();

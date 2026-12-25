@@ -61,6 +61,12 @@ public:
      */
     auto AverageRelative() const -> float;
 
+    /**
+     * @brief Returns the current frame's loudness as the plain sum of the band's spectrum values.
+     * @return The current frame's loudness, not related to any previous frame.
+     */
+    auto Current() const -> float;
+
 private:
     /**
      * @brief Sums up the spectrum samples for the configured band.

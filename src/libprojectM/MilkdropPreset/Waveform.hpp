@@ -27,7 +27,7 @@ public:
 
 private:
     void MaximizeColors(const PerFrameContext& presetPerFrameContext);
-    void ModulateOpacityByVolume(const PerFrameContext& presetPerFrameContext);
+    void ModulateOpacityByVolume();
 
     PresetState& m_presetState; //!< The preset state.
 

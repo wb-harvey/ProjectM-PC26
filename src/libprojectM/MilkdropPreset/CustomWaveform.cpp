@@ -196,8 +196,8 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext)
     }
 
     m_presetState.untexturedShader.Bind();
-    m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
-    m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", m_drawThick ? 2.0f : 1.0f);
+    m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
+    m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", (m_drawThick && m_useDots) ? 2.0f : 1.0f);
 
     auto iterations = (m_drawThick && !m_useDots) ? 4 : 1;
 
@@ -244,6 +244,12 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext)
 
         glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(ColoredPoint) * smoothedVertexCount, pointsSmoothed.data());
         glDrawArrays(drawType, 0, smoothedVertexCount);
+
+        if (!m_useDots)
+        {
+            // Direct3D 9 also draws the last pixel of each line segment, see Waveform::Draw().
+            glDrawArrays(GL_POINTS, 1, smoothedVertexCount - 1);
+        }
     }
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
