@@ -203,6 +203,9 @@ auto MilkdropNoise::generate3D(int size, int zoomFactor) -> std::vector<uint32_t
     std::vector<uint32_t> textureData;
     textureData.resize(size * size * size);
 
+    // number of values in one slice of the volume
+    const int sliceSize = size * size;
+
     // write to the bits...
     int RANGE = (zoomFactor > 1) ? 216 : 256;
     for (auto z = 0; z < size; z++)
@@ -244,7 +247,7 @@ auto MilkdropNoise::generate3D(int size, int zoomFactor) -> std::vector<uint32_t
                     if (x % zoomFactor)
                     {
                         auto base_x = (x / zoomFactor) * zoomFactor + size;
-                        auto base_y = z * size + y * size;
+                        auto base_y = z * sliceSize + y * size;
                         auto y0 = dst[base_y + ((base_x - zoomFactor) % size)];
                         auto y1 = dst[base_y + ((base_x) % size)];
                         auto y2 = dst[base_y + ((base_x + zoomFactor) % size)];
@@ -254,7 +257,7 @@ auto MilkdropNoise::generate3D(int size, int zoomFactor) -> std::vector<uint32_t
 
                         auto result = dwCubicInterpolate(y0, y1, y2, y3, t);
 
-                        dst[z * size + y * size + x] = result;
+                        dst[z * sliceSize + y * size + x] = result;
                     }
                 }
             }
@@ -270,7 +273,7 @@ auto MilkdropNoise::generate3D(int size, int zoomFactor) -> std::vector<uint32_t
                     if (y % zoomFactor)
                     {
                         auto base_y = (y / zoomFactor) * zoomFactor + size;
-                        auto base_z = z * size;
+                        auto base_z = z * sliceSize;
                         auto y0 = dst[((base_y - zoomFactor) % size) * size + base_z + x];
                         auto y1 = dst[((base_y) % size) * size + base_z + x];
                         auto y2 = dst[((base_y + zoomFactor) % size) * size + base_z + x];
@@ -297,16 +300,16 @@ auto MilkdropNoise::generate3D(int size, int zoomFactor) -> std::vector<uint32_t
                     {
                         auto base_y = y * size;
                         auto base_z = (z / zoomFactor) * zoomFactor + size;
-                        auto y0 = dst[((base_z - zoomFactor) % size) * size + base_y + x];
-                        auto y1 = dst[((base_z) % size) * size + base_y + x];
-                        auto y2 = dst[((base_z + zoomFactor) % size) * size + base_y + x];
-                        auto y3 = dst[((base_z + zoomFactor * 2) % size) * size + base_y + x];
+                        auto y0 = dst[((base_z - zoomFactor) % size) * sliceSize + base_y + x];
+                        auto y1 = dst[((base_z) % size) * sliceSize + base_y + x];
+                        auto y2 = dst[((base_z + zoomFactor) % size) * sliceSize + base_y + x];
+                        auto y3 = dst[((base_z + zoomFactor * 2) % size) * sliceSize + base_y + x];
 
                         auto t = static_cast<float>(z % zoomFactor) / static_cast<float>(zoomFactor);
 
                         auto result = dwCubicInterpolate(y0, y1, y2, y3, t);
 
-                        dst[z * size + base_y + x] = result;
+                        dst[z * sliceSize + base_y + x] = result;
                     }
                 }
             }
