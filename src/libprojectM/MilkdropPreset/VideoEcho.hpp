@@ -21,12 +21,16 @@ public:
 
     void InitVertexAttrib() override;
 
-	void Draw();
+    /**
+     * @brief Draws the main texture with the video echo or gamma adjustment of the current frame.
+     * @param perFrameContext The per-frame context to retrieve the echo and gamma values from, as the preset can change them.
+     */
+    void Draw(const PerFrameContext& perFrameContext);
 
 private:
-    void DrawVideoEcho();
+    void DrawVideoEcho(const PerFrameContext& perFrameContext);
 
-    void DrawGammaAdjustment();
+    void DrawGammaAdjustment(const PerFrameContext& perFrameContext);
 
     const PresetState& m_presetState; //!< The global preset state.
 

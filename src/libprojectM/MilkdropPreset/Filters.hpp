@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PerFrameContext.hpp"
 #include "PresetState.hpp"
 
 #include <Renderer/RenderItem.hpp>
@@ -19,9 +20,10 @@ public:
     void InitVertexAttrib();
 
     /**
-     * @brief Applies the configured filters to the current output.
+     * @brief Applies the filters enabled in the current frame to the current output.
+     * @param perFrameContext The per-frame context to retrieve the filter flags from, as the preset can change them.
      */
-    void Draw();
+    void Draw(const PerFrameContext& perFrameContext);
 
 private:
     void UpdateMesh();

@@ -21,7 +21,7 @@ void VideoEcho::InitVertexAttrib()
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, u))); // Texture coordinates
 }
 
-void VideoEcho::Draw()
+void VideoEcho::Draw(const PerFrameContext& perFrameContext)
 {
     float const aspect = m_presetState.renderContext.viewportSizeX / static_cast<float>(m_presetState.renderContext.viewportSizeY * m_presetState.renderContext.invAspectY);
     float aspectMultX = 1.0f;
@@ -85,13 +85,13 @@ void VideoEcho::Draw()
     glBindVertexArray(m_vaoID);
     glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
 
-    if (m_presetState.videoEchoAlpha > 0.001f)
+    if (static_cast<float>(*perFrameContext.echo_alpha) > 0.001f)
     {
-        DrawVideoEcho();
+        DrawVideoEcho(perFrameContext);
     }
     else
     {
-        DrawGammaAdjustment();
+        DrawGammaAdjustment(perFrameContext);
     }
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -108,12 +108,12 @@ void VideoEcho::Draw()
     }
 }
 
-void VideoEcho::DrawVideoEcho()
+void VideoEcho::DrawVideoEcho(const PerFrameContext& perFrameContext)
 {
-    auto const videoEchoZoom = m_presetState.videoEchoZoom;
-    auto const videoEchoAlpha = m_presetState.videoEchoAlpha;
-    auto const videoEchoOrientation = m_presetState.videoEchoOrientation % 4;
-    auto const gammaAdj = m_presetState.gammaAdj;
+    auto const videoEchoZoom = static_cast<float>(*perFrameContext.echo_zoom);
+    auto const videoEchoAlpha = static_cast<float>(*perFrameContext.echo_alpha);
+    auto const videoEchoOrientation = static_cast<int>(*perFrameContext.echo_orient) % 4;
+    auto const gammaAdj = static_cast<float>(*perFrameContext.gamma);
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ZERO);
@@ -197,7 +197,7 @@ void VideoEcho::DrawVideoEcho()
     }
 }
 
-void VideoEcho::DrawGammaAdjustment()
+void VideoEcho::DrawGammaAdjustment(const PerFrameContext& perFrameContext)
 {
     m_vertices[0].u = 0.0f;
     m_vertices[0].v = 0.0f;
@@ -211,7 +211,7 @@ void VideoEcho::DrawGammaAdjustment()
     glDisable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ZERO);
 
-    auto const gammaAdj = m_presetState.gammaAdj;
+    auto const gammaAdj = static_cast<float>(*perFrameContext.gamma);
     int const redrawCount = static_cast<int>(gammaAdj - 0.0001f) + 1;
 
     for (int redraw = 0; redraw < redrawCount; redraw++)

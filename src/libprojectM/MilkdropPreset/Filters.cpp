@@ -18,8 +18,18 @@ void Filters::InitVertexAttrib()
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Point), reinterpret_cast<void*>(offsetof(Point, x)));
 }
 
-void Filters::Draw()
+void Filters::Draw(const PerFrameContext& perFrameContext)
 {
+    bool const brighten = *perFrameContext.brighten != 0.0;
+    bool const darken = *perFrameContext.darken != 0.0;
+    bool const solarize = *perFrameContext.solarize != 0.0;
+    bool const invert = *perFrameContext.invert != 0.0;
+
+    if (!brighten && !darken && !solarize && !invert)
+    {
+        return;
+    }
+
     UpdateMesh();
 
     if (m_viewportWidth == 0 || m_viewportHeight == 0)
@@ -36,19 +46,19 @@ void Filters::Draw()
     glBindVertexArray(m_vaoID);
     glVertexAttrib4f(1, 1.0, 1.0, 1.0, 1.0);
 
-    if (m_presetState.brighten)
+    if (brighten)
     {
         Brighten();
     }
-    if (m_presetState.darken)
+    if (darken)
     {
         Darken();
     }
-    if (m_presetState.solarize)
+    if (solarize)
     {
         Solarize();
     }
-    if (m_presetState.invert)
+    if (invert)
     {
         Invert();
     }

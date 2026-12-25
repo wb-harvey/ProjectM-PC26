@@ -38,10 +38,15 @@ void Waveform::InitVertexAttrib()
 
 void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
 {
-    m_mode = static_cast<WaveformMode>(m_presetState.waveMode % static_cast<int>(WaveformMode::Count));
+    // The per-frame code can change the mode and the drawing flags at any time.
+    auto const mode = static_cast<WaveformMode>(static_cast<int>(*presetPerFrameContext.wave_mode) % static_cast<int>(WaveformMode::Count));
+    bool const additive = *presetPerFrameContext.wave_additive != 0.0;
+    bool const useDots = *presetPerFrameContext.wave_usedots != 0.0;
+    bool const thick = *presetPerFrameContext.wave_thick != 0.0;
 
-    if (!m_waveformMath)
+    if (!m_waveformMath || mode != m_mode)
     {
+        m_mode = mode;
         m_waveformMath = Waveforms::Factory::Create(m_mode);
         if (!m_waveformMath)
         {
@@ -63,7 +68,7 @@ void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
 
     // Additive wave drawing (vice overwrite)
     glEnable(GL_BLEND);
-    if (m_presetState.additiveWaves)
+    if (additive)
     {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     }
@@ -85,12 +90,12 @@ void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
         MaximizeColors(presetPerFrameContext);
 
         // Always draw "thick" dots.
-        const auto iterations = m_presetState.waveThick || m_presetState.waveDots ? 4 : 1;
+        const auto iterations = thick || useDots ? 4 : 1;
 
         const auto incrementX = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
         const auto incrementY = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
 
-        GLuint drawType = m_presetState.waveDots ? GL_POINTS : (m_waveformMath->IsLoop() ? GL_LINE_LOOP : GL_LINE_STRIP);
+        GLuint drawType = useDots ? GL_POINTS : (m_waveformMath->IsLoop() ? GL_LINE_LOOP : GL_LINE_STRIP);
 
         // If thick outline is used, draw the shape four times with slight offsets
         // (top left, top right, bottom right, bottom left).
