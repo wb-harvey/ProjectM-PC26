@@ -1,3 +1,15 @@
+# ProjectM-PC26
+
+Fork of ProjectM to support .Milk and .Milk2 files
+
+Based on libprojectM 4.1.8. Changed in December 2026: many presets that stayed black in projectM now draw like they
+do in MilkDrop (shader arithmetic, textured shapes, waveforms, blur, pixel alignment and colors). Support for .milk2
+files is planned and not included yet. On Windows, build with `build-windows.ps1`.
+
+The original projectM README follows.
+
+---
+
 [![Windows Build Status](https://github.com/projectM-visualizer/projectm/actions/workflows/build_windows.yml/badge.svg?branch=master)](https://github.com/projectM-visualizer/projectm/actions/workflows/build_windows.yml)
 [![Linux Build Status](https://github.com/projectM-visualizer/projectm/actions/workflows/build_linux.yml/badge.svg?branch=master)](https://github.com/projectM-visualizer/projectm/actions/workflows/build_linux.yml)
 [![macOS Build Status](https://github.com/projectM-visualizer/projectm/actions/workflows/build_osx.yml/badge.svg?branch=master)](https://github.com/projectM-visualizer/projectm/actions/workflows/build_osx.yml)
