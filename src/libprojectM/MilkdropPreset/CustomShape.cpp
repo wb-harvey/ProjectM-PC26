@@ -67,8 +67,9 @@ void CustomShape::InitVertexAttrib()
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr); // points
     glDisableVertexAttribArray(1);
 
+    // Outline: up to 100 lines with two points each, drawn up to four times.
     std::vector<Point> vertexData;
-    vertexData.resize(100);
+    vertexData.resize(100 * 2 * 4);
     glBufferData(GL_ARRAY_BUFFER, sizeof(Point) * vertexData.size(), vertexData.data(), GL_STREAM_DRAW);
 }
 
@@ -267,14 +268,6 @@ void CustomShape::Draw()
 
         if (*m_perFrameContext.border_a > 0.0001f)
         {
-            std::vector<ShapeVertex> points(sides);
-
-            for (int i = 0; i < sides; i++)
-            {
-                points[i].x = vertexData[i + 1].x;
-                points[i].y = vertexData[i + 1].y;
-            }
-
             m_presetState.untexturedShader.Bind();
             m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
             m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
@@ -300,38 +293,26 @@ void CustomShape::Draw()
 
             // If thick outline is used, draw the shape four times with slight offsets
             // (top left, top right, bottom right, bottom left).
+            // All of them go into a single draw call. Presets may have thousands of shapes, and one upload and
+            // draw call per outline then takes most of the frame time.
+            std::vector<Point> lines;
+            lines.reserve(iterations * sides * 2);
             for (auto iteration = 0; iteration < iterations; iteration++)
             {
-                switch (iteration)
+                const auto offsetX = (iteration == 1 || iteration == 2) ? incrementX : 0.0f;
+                const auto offsetY = iteration >= 2 ? incrementY : 0.0f;
+
+                for (auto j = 0; j < sides; j++)
                 {
-                    case 0:
-                        break;
-
-                    case 1:
-                        for (auto j = 0; j < sides; j++)
-                        {
-                            points[j].x += incrementX;
-                        }
-                        break;
-
-                    case 2:
-                        for (auto j = 0; j < sides; j++)
-                        {
-                            points[j].y += incrementY;
-                        }
-                        break;
-
-                    case 3:
-                        for (auto j = 0; j < sides; j++)
-                        {
-                            points[j].x -= incrementX;
-                        }
-                        break;
+                    const auto& from = vertexData[j + 1];
+                    const auto& to = vertexData[(j + 1) % sides + 1];
+                    lines.push_back({from.x + offsetX, from.y + offsetY});
+                    lines.push_back({to.x + offsetX, to.y + offsetY});
                 }
-
-                glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizei>(sizeof(Point) * sides), points.data());
-                glDrawArrays(GL_LINE_LOOP, 0, sides);
             }
+
+            glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(Point) * lines.size()), lines.data());
+            glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(lines.size()));
         }
     }
 
