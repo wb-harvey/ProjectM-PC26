@@ -703,14 +703,14 @@ TEST(projectMPlaylistPlaylist, AddPathWithFilter)
 }
 
 
-TEST(projectMPlaylistPlaylist, AddPathWithDoublePresets)
+TEST(projectMPlaylistPlaylist, AddPathWithMilkDrop3Presets)
 {
     Playlist playlist;
 
-    EXPECT_EQ(playlist.AddPath(PROJECTM_PLAYLIST_TEST_DATA_DIR "/presets-milk2", 0, false, false), 1);
-    EXPECT_EQ(playlist.AddPath(PROJECTM_PLAYLIST_TEST_DATA_DIR "/presets-milk2", 0, true, true), 1);
+    EXPECT_EQ(playlist.AddPath(PROJECTM_PLAYLIST_TEST_DATA_DIR "/presets-milk2", 0, false, false), 2);
+    EXPECT_EQ(playlist.AddPath(PROJECTM_PLAYLIST_TEST_DATA_DIR "/presets-milk2", 0, true, true), 2);
 
-    ASSERT_EQ(playlist.Size(), 2);
+    ASSERT_EQ(playlist.Size(), 4);
 }
 
 

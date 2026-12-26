@@ -83,12 +83,12 @@ bool Playlist::AddItem(const std::string& filename, uint32_t index, bool allowDu
 /**
  * @brief Checks the file extension of a preset.
  * @param file The file name.
- * @return true for .milk and .milk2 files, false for all others.
+ * @return true for .milk, .milk2 and .milk3 files, false for all others.
  */
 static auto IsPresetFile(const path& file) -> bool
 {
     auto const extension = file.extension();
-    return extension == ".milk" || extension == ".milk2";
+    return extension == ".milk" || extension == ".milk2" || extension == ".milk3";
 }
 
 auto Playlist::AddPath(const std::string& path, uint32_t index, bool recursive, bool allowDuplicates) -> uint32_t

@@ -20,6 +20,8 @@
 
 #include <projectm-eval.h>
 
+#include <array>
+#include <memory>
 #include <string>
 
 namespace libprojectM {
@@ -156,6 +158,34 @@ public:
 
     std::string warpShader;      //!< Warp shader code.
     std::string compositeShader; //!< Composite shader code.
+    std::string commonShader;    //!< Code shared by the buffers and shaders with a mainImage() function, a feature of .milk3 presets.
+
+    /**
+     * @brief An additional image drawn before the warp shader.
+     */
+    struct Buffer {
+        std::string code;                           //!< The shader code. The buffer isn't used if empty.
+        int format{16};                             //!< Bits per color channel, 16 or 32.
+        bool mipmap{false};                         //!< true if smaller copies of the image are created in every frame.
+        float scale{1.0f};                          //!< Size relative to the main image, 0.125 to 4.
+        std::shared_ptr<Renderer::Texture> texture; //!< The image drawn last.
+    };
+    std::array<Buffer, BufferCount> buffers; //!< The buffers A to D.
+
+    /**
+     * @brief The values of shaders in the style of Shadertoy.
+     */
+    struct ShadertoyValues {
+        bool started{false};          //!< true if the first frame was drawn.
+        float lastTime{0.0f};         //!< Time of the last frame in the render context.
+        float time{0.0f};             //!< Seconds since the first frame.
+        float delta{0.0f};            //!< Duration of the last frame in seconds.
+        int frame{-1};                //!< Frame number, starting with 0.
+        bool mouseDown{false};        //!< true if the mouse button was down in the last frame.
+        std::array<float, 4> mouse{}; //!< Last position while the button was down, and the position of the click.
+        std::array<float, 4> date{};  //!< Year, month, day and seconds.
+    };
+    ShadertoyValues shadertoy; //!< The values for the current frame.
 
     Renderer::Shader untexturedShader; //!< Shader used to draw untextured primitives, e.g. waveforms.
     Renderer::Shader texturedShader;   //!< Shader used to draw textured primitives, e.g. textured shapes and the warp mesh.
@@ -169,6 +199,11 @@ public:
 
     static const glm::mat4 orthogonalProjection;        //!< Projection matrix that transforms DirectX screen-space coordinates into the OpenGL coordinate frame.
     static const glm::mat4 orthogonalProjectionFlipped; //!< Projection matrix that transforms DirectX screen-space coordinates into the OpenGL coordinate frame.
+
+    /**
+     * @brief Returns a black image, used for the webcam and buffers without code.
+     */
+    auto BlackTexture() -> std::shared_ptr<Renderer::Texture>;
 
     /**
      * @brief Updates the textures with audio data for the current frame.
@@ -186,6 +221,9 @@ public:
 
     glm::mat4 pixelAlignedProjection{1.0f};        //!< Same as orthogonalProjection, but with Direct3D 9 pixel alignment.
     glm::mat4 pixelAlignedProjectionFlipped{1.0f}; //!< Same as orthogonalProjectionFlipped, but with Direct3D 9 pixel alignment.
+
+private:
+    std::shared_ptr<Renderer::Texture> m_blackTexture; //!< A single black pixel, created on first use.
 };
 
 } // namespace MilkdropPreset

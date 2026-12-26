@@ -196,6 +196,31 @@ void PresetState::Initialize(PresetFileParser& parsedFile)
     // Shader code:
     warpShader = parsedFile.GetCode("warp_");
     compositeShader = parsedFile.GetCode("comp_");
+
+    // Buffers of .milk3 presets:
+    commonShader = parsedFile.GetCode("common_");
+    for (int i = 0; i < BufferCount; i++)
+    {
+        std::string const bufferPrefix = std::string("buf") + static_cast<char>('A' + i) + "_";
+        auto& buffer = buffers[i];
+        buffer.code = parsedFile.GetCode(bufferPrefix);
+        buffer.format = parsedFile.GetInt(bufferPrefix + "format", buffer.format);
+        buffer.mipmap = parsedFile.GetBool(bufferPrefix + "mipmap", buffer.mipmap);
+        buffer.scale = parsedFile.GetFloat(bufferPrefix + "scale", buffer.scale);
+    }
+}
+
+auto PresetState::BlackTexture() -> std::shared_ptr<Renderer::Texture>
+{
+    if (!m_blackTexture)
+    {
+        static constexpr unsigned char black[4]{0, 0, 0, 255};
+        m_blackTexture = std::make_shared<Renderer::Texture>("black", 1, 1, GL_RGBA, GL_RGBA, GL_UNSIGNED_BYTE, false);
+        m_blackTexture->Bind(0);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<const void*>(black));
+        m_blackTexture->Unbind(0);
+    }
+    return m_blackTexture;
 }
 
 } // namespace MilkdropPreset

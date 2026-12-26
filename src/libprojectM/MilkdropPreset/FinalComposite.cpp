@@ -1,6 +1,7 @@
 #include "FinalComposite.hpp"
 
 #include "PresetState.hpp"
+#include "ShadertoyCode.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -48,7 +49,10 @@ void FinalComposite::LoadCompositeShader(const PresetState& presetState)
         {
             try
             {
-                m_compositeShader->LoadCode(presetState.compositeShader);
+                // As in MilkDrop, a shader with a shader_body doesn't get the common code.
+                m_compositeShader->LoadCode(ShadertoyCode::IsMainImage(presetState.compositeShader)
+                                                ? presetState.commonShader + "\n" + presetState.compositeShader
+                                                : presetState.compositeShader);
 #ifdef MILKDROP_PRESET_DEBUG
                 std::cerr << "[Composite Shader] Loaded composite shader code." << std::endl;
 #endif
@@ -142,6 +146,7 @@ void FinalComposite::DrawMesh(const PresetState& presetState, const PerFrameCont
     m_compositeShader->LoadVariables(presetState, perFrameContext);
 
     glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+    m_compositeShader->UnbindSamplers();
 }
 
 void FinalComposite::DrawBlended(const PresetState& presetState,

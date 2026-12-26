@@ -14,6 +14,8 @@
 
 #include <array>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace libprojectM {
 namespace MilkdropPreset {
@@ -30,8 +32,9 @@ class MilkdropShader
 public:
     enum class ShaderType
     {
-        WarpShader,     //!< Warp shader
-        CompositeShader //!< Composite shader
+        WarpShader,      //!< Warp shader
+        CompositeShader, //!< Composite shader
+        BufferShader     //!< Shader of a buffer in .milk3 presets
     };
 
     /**
@@ -62,6 +65,16 @@ public:
     void LoadVariables(const PresetState& presetState, const PerFrameContext& perFrameContext);
 
     /**
+     * @brief Sets the size of the image drawn by this shader, if it differs from the viewport. Call after LoadVariables().
+     */
+    void SetImageSize(int width, int height) const;
+
+    /**
+     * @brief Removes the samplers from the texture units, as those of a buffer don't suit other textures.
+     */
+    void UnbindSamplers();
+
+    /**
      * @brief Returns the contained shader.
      * @return The shader program wrapper.
      */
@@ -73,6 +86,12 @@ private:
      * @param program The program code to work on.
      */
     void PreprocessPresetShader(std::string& program);
+
+    /**
+     * @brief Creates the entry point of a shader with a mainImage() function, and adds the header.
+     * @param program The translated code to work on.
+     */
+    void PreprocessMainImage(std::string& program) const;
 
     /**
      * @brief Searches for sampler references in the program and stores them in m_samplerNames.
@@ -108,6 +127,9 @@ private:
     std::set<std::string> m_plainSamplerNames;                                   //!< Samplers declared without the "sampler_" prefix.
     std::vector<Renderer::TextureSamplerDescriptor> m_mainTextureDescriptors;              //!< Descriptors for all main texture references.
     std::vector<Renderer::TextureSamplerDescriptor> m_textureSamplerDescriptors;           //!< Descriptors of all referenced samplers in the shader code.
+    std::vector<std::pair<int, Renderer::TextureSamplerDescriptor>> m_bufferTextureDescriptors; //!< Index and descriptor of all referenced buffers.
+    bool m_isMainImage{false};                                                   //!< true if the code has a mainImage() function as in Shadertoy.
+    int m_usedTextureUnits{0};                                                   //!< Number of texture units used in the last LoadVariables() call.
     BlurTexture::BlurLevel m_maxBlurLevelRequired{BlurTexture::BlurLevel::None}; //!< Max blur level of main texture required by this shader.
 
     std::array<float, 4> m_randValues{};               //!< Random values which don't change every frame.

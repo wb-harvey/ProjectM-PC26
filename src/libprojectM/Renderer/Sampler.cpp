@@ -3,13 +3,31 @@
 namespace libprojectM {
 namespace Renderer {
 
+namespace {
+
+/// Mipmaps are only used to make a texture smaller.
+GLint MagnificationFilter(GLint filterMode)
+{
+    switch (filterMode)
+    {
+        case GL_NEAREST:
+        case GL_NEAREST_MIPMAP_NEAREST:
+        case GL_NEAREST_MIPMAP_LINEAR:
+            return GL_NEAREST;
+        default:
+            return GL_LINEAR;
+    }
+}
+
+} // namespace
+
 Sampler::Sampler(const GLint wrapMode, const GLint filterMode)
     : m_wrapMode(wrapMode)
     , m_filterMode(filterMode)
 {
     glGenSamplers(1, &m_samplerId);
     glSamplerParameteri(m_samplerId, GL_TEXTURE_MIN_FILTER, filterMode);
-    glSamplerParameteri(m_samplerId, GL_TEXTURE_MAG_FILTER, filterMode);
+    glSamplerParameteri(m_samplerId, GL_TEXTURE_MAG_FILTER, MagnificationFilter(filterMode));
     glSamplerParameteri(m_samplerId, GL_TEXTURE_WRAP_S, wrapMode);
     glSamplerParameteri(m_samplerId, GL_TEXTURE_WRAP_T, wrapMode);
 }
@@ -63,7 +81,7 @@ void Sampler::FilterMode(GLint filterMode)
     m_filterMode = filterMode;
 
     glSamplerParameteri(m_samplerId, GL_TEXTURE_MIN_FILTER, filterMode);
-    glSamplerParameteri(m_samplerId, GL_TEXTURE_MAG_FILTER, filterMode);
+    glSamplerParameteri(m_samplerId, GL_TEXTURE_MAG_FILTER, MagnificationFilter(filterMode));
 }
 
 } // namespace Renderer

@@ -47,6 +47,67 @@ const char* GLSLGenerator::s_reservedWord[] =
         "noise2",
         "noise3",
         "noise4",
+        "flat",
+        "smooth",
+        "noperspective",
+        "centroid",
+        "layout",
+        "attribute",
+        "varying",
+        "invariant",
+        "precision",
+        "highp",
+        "mediump",
+        "lowp",
+        "coherent",
+        "volatile",
+        "restrict",
+        "readonly",
+        "writeonly",
+        "resource",
+        "patch",
+        "subroutine",
+        "common",
+        "partition",
+        "active",
+        "class",
+        "union",
+        "enum",
+        "typedef",
+        "template",
+        "this",
+        "packed",
+        "goto",
+        "switch",
+        "case",
+        "default",
+        "noinline",
+        "public",
+        "external",
+        "interface",
+        "long",
+        "short",
+        "fixed",
+        "unsigned",
+        "superp",
+        "cast",
+        "namespace",
+        "using",
+        "vec2",
+        "vec3",
+        "vec4",
+        "ivec2",
+        "ivec3",
+        "ivec4",
+        "bvec2",
+        "bvec3",
+        "bvec4",
+        "uvec2",
+        "uvec3",
+        "uvec4",
+        "mat2",
+        "mat3",
+        "mat4",
     };
 
 static const char* GetTypeName(const HLSLType& type)
@@ -904,7 +965,9 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             } else {
                 bool handled = false;
                 if (m_options.flags & Flag_AlternateNanPropagation) {
-                    if (binaryExpression->binaryOp == HLSLBinaryOp_Mul) {
+                    // Integers have no NaN, and the size of an array can't be calculated by a function.
+                    if (binaryExpression->binaryOp == HLSLBinaryOp_Mul &&
+                        !(binaryExpression->expressionType.baseType >= HLSLBaseType_Int && binaryExpression->expressionType.baseType <= HLSLBaseType_Int4)) {
                         // Punt to function that does not follow IEEE 754 NaN propagation rules
                         m_writer.Write("%s(", m_altMultFunction);
                         OutputExpression(binaryExpression->expression1, dstType1);
@@ -1301,9 +1364,9 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             m_writer.Write(")");
             handled = true;
         }
-        else if (String_Equal(functionName, "all"))
+        else if (String_Equal(functionName, "all") || String_Equal(functionName, "any"))
         {
-            /* GLSL only knows all() for bool vectors, HLSL tests any type for "not zero". */
+            /* GLSL only knows all() and any() for bool vectors, HLSL tests any type for "not zero". */
             HLSLExpression* argument[1];
             if (GetFunctionArguments(functionCall, argument, 1) != 1)
             {
@@ -1319,7 +1382,7 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             }
             else
             {
-                m_writer.Write("all(bvec%d(", baseTypeDescriptions[type.baseType].numComponents);
+                m_writer.Write("%s(bvec%d(", functionName, baseTypeDescriptions[type.baseType].numComponents);
                 OutputExpression(argument[0], &type);
                 m_writer.Write("))");
             }
@@ -2462,7 +2525,13 @@ void GLSLGenerator::OutputDeclarationBody( const HLSLType& type, const char* nam
 	else
 	{
 		m_writer.Write( "%s[", GetSafeIdentifierName( name ) );
-		if( type.arraySize != NULL )
+		int arraySize = 0;
+		if( type.arraySize != NULL && m_tree->GetExpressionValue( type.arraySize, arraySize ) )
+		{
+			// Global constants lose their "const" in GLSL, and could not be used here.
+			m_writer.Write( "%d", arraySize );
+		}
+		else if( type.arraySize != NULL )
 		{
 			OutputExpression( type.arraySize );
 		}

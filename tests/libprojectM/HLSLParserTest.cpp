@@ -231,3 +231,33 @@ TEST(HLSLParser, PreprocessorConditions)
     // Not closed.
     EXPECT_TRUE(Contains(Translate("#if 1\n#define VALUE 7.0\n", body), "error"));
 }
+
+TEST(HLSLParser, ReturnWithoutValue)
+{
+    auto const result = Translate("void f(float x, inout float r) { if (x > 0.5) return; r = 2.0; }\n", "float a = 1.0; f(uv.x, a); c = float4(a, a, a, a);");
+    EXPECT_TRUE(Contains(result, "return;"));
+}
+
+TEST(HLSLParser, ArraySizeFromExpression)
+{
+    M4::GLSLGenerator::Options const options(M4::GLSLGenerator::Flag_AlternateNanPropagation);
+    std::string const code = "const int R = 3;\nvoid PS(float2 uv : TEXCOORD0, out float4 c : COLOR0) { float x[(4 + 2 * R) / 2]; x[0] = uv.x; c = float4(x[0], 0.0, 0.0, 1.0); }\n";
+    M4::Allocator allocator;
+    M4::HLSLTree tree(&allocator);
+    M4::HLSLParser parser(&allocator, &tree);
+    ASSERT_TRUE(parser.Parse("", code.c_str(), code.size()));
+    M4::GLSLGenerator generator;
+    ASSERT_TRUE(generator.Generate(&tree, M4::GLSLGenerator::Target_FragmentShader, M4::GLSLGenerator::Version_330, "PS", options));
+    EXPECT_TRUE(Contains(generator.GetResult(), "x[5]"));
+}
+
+TEST(HLSLParser, ReservedWordsOfGLSL)
+{
+    EXPECT_FALSE(Contains(Translate("float f(float flat) { return flat; }\n", "c = float4(f(uv.x), 0.0, 0.0, 1.0);"), "float flat)"));
+}
+
+TEST(HLSLParser, AnyAndAllOfBooleans)
+{
+    auto const result = Translate("", "bool2 b = bool2(uv.x > 0.0, uv.y > 0.0); c = any(b) && all(b) ? 1.0 : 0.0;");
+    EXPECT_FALSE(Contains(result, "error"));
+}

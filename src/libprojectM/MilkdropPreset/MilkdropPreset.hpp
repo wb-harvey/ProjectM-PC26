@@ -24,6 +24,7 @@
 #pragma once
 
 #include "Border.hpp"
+#include "BufferPasses.hpp"
 #include "CustomShape.hpp"
 #include "CustomWaveform.hpp"
 #include "DarkenCenter.hpp"
@@ -120,6 +121,7 @@ private:
     PerFrameContext m_perFrameContext; //!< Preset per-frame evaluation code context.
     PerPixelContext m_perPixelContext; //!< Preset per-pixel/per-vertex evaluation code context.
 
+    BufferPasses m_bufferPasses; //!< The buffers A to D of .milk3 presets.
     PerPixelMesh m_perPixelMesh; //!< The per-pixel/per-vertex mesh, responsible for most of the movement/warp effects in Milkdrop presets.
 
     MotionVectors m_motionVectors;                                                      //!< Motion vector grid.

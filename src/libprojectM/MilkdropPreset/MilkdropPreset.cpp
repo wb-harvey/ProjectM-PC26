@@ -71,6 +71,7 @@ void MilkdropPreset::Initialize(const Renderer::RenderContext& renderContext)
         m_state.mainTexture = m_framebuffer.GetColorAttachmentTexture(1, 0);
     }
 
+    m_bufferPasses.CompileShaders(m_state);
     m_perPixelMesh.CompileWarpShader(m_state);
     m_finalComposite.CompileCompositeShader(m_state);
     m_sprite.LoadImage(m_state);
@@ -109,6 +110,9 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
     // y-flip the previous frame and assign the flipped texture as "main"
     m_flipTexture.Draw(m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), nullptr, true, false);
     m_state.mainTexture = m_flipTexture.Texture();
+
+    // The buffers can read the previous frame, and are read by the warp and composite shaders.
+    m_bufferPasses.Draw(m_state, m_perFrameContext);
 
     // We now draw to the current framebuffer.
     m_framebuffer.Bind(m_currentFrameBuffer);
@@ -258,6 +262,12 @@ void MilkdropPreset::Load(std::istream& stream)
 
 void MilkdropPreset::InitializePreset(PresetFileParser& parsedFile)
 {
+    // The author has locked the shader code of this preset, so there is nothing to draw but a black image.
+    if (!parsedFile.GetString("MD3X", "").empty())
+    {
+        throw MilkdropPresetLoadException("The preset is locked. Only MilkDrop 3 can show it.");
+    }
+
     // Create the offscreen rendering surfaces.
     m_motionVectorUVMap = std::make_shared<Renderer::TextureAttachment>(GL_RG16F, GL_RG, GL_FLOAT, 0, 0);
     m_framebuffer.CreateColorAttachment(0, 0); // Main image 1
@@ -325,6 +335,7 @@ void MilkdropPreset::CompileCodeAndRunInitExpressions()
 
 void MilkdropPreset::LoadShaderCode()
 {
+    m_bufferPasses.LoadShaders(m_state);
     m_perPixelMesh.LoadWarpShader(m_state);
     m_finalComposite.LoadCompositeShader(m_state);
 }

@@ -29,7 +29,7 @@ public:
 
     std::string supportedExtensions() const override
     {
-        return ".milk .milk2 .prjm";
+        return ".milk .milk2 .milk3 .prjm";
     }
 
 };

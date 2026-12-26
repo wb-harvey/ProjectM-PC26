@@ -132,7 +132,7 @@ private:
 
 private:
 
-    static const int    s_numReservedWords = 14;
+    static const int    s_numReservedWords = 75;
     static const char*  s_reservedWord[s_numReservedWords];
 
     CodeWriter          m_writer;

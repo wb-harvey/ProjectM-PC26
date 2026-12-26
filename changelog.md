@@ -25,9 +25,28 @@ Closes the gap to MilkDrop 3.37, and follows the changes of MilkDrop 3.40. The v
 - The `daw_` variables exist, but there is no connection to a music program: they are 0, with a 4/4 signature.
 - Smooth lines and soft dots with a width in pixels: `fWaveThickness` and `wave_thickness` for the simple waveform,
   `thickness` for custom waves, also for each point.
-- Not supported: `.milk3` files, drawing waves into another layer, 3D waves and shapes, HDR and the webcam.
+- Not supported: drawing waves into another layer, 3D waves and shapes, HDR and the webcam.
+
+### Added: presets with buffers
+
+- `.milk3` files are read, from a file or from memory, also when the playlist library scans a folder.
+- Buffers A to D: up to four more images, each with its own shader, drawn before the warp shader with 16 or 32 bits per
+  color. The settings `format`, `mipmap` and `scale` are used. All shaders can read them, and a buffer can read its own
+  last image. The fourth channel is `ret_a`.
+- The `common` code for the buffers and for shaders with a `mainImage()` function.
+- Buffers and composite shaders in the style of Shadertoy, with `mainImage()`, `iTime`, `iTimeDelta`, `iFrame`,
+  `iResolution`, `iMouse`, `iDate`, `iChannelResolution`, and the MilkDrop values with `md_` in front.
+- `sampler_webcam` is black and all `webcam_` values are 0, as in MilkDrop without a camera.
+- When the size of the image changes, the buffers are cleared and the preset starts again.
+- A locked `.milk3` file is refused with a message, so a program can go on to the next preset.
 
 ### Fixed: shaders
+
+- `return;` in a function without a result.
+- Array sizes calculated from constants, like `float x[(4 + 2 * R) / 2]`.
+- `any()` with more than one boolean, and with numbers.
+- More names that are reserved in GLSL but not in HLSL can be used for variables, such as `flat` and `smooth`.
+- The message for a preset that can't be read was always "Unknown exception".
 
 - Functions with a sampler as a parameter, like `float3 Smooth(sampler2D s, float2 p)`.
 - `texsize_blur1`, `texsize_blur2` and `texsize_blur3`.

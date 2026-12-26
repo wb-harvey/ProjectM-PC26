@@ -437,6 +437,9 @@ const Intrinsic _intrinsic[] =
         Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Float4x3 ),
         Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Float4x2 ),
         Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Bool ),
+        Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Bool2 ),
+        Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Bool3 ),
+        Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Bool4 ),
         Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Int ),
         Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Int2 ),
         Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Int3 ),
@@ -1915,7 +1918,8 @@ bool HLSLParser::ParseStatement(HLSLStatement*& statement, const HLSLType& retur
     if (Accept(HLSLToken_Return))
     {
         HLSLReturnStatement* returnStatement = m_tree->AddNode<HLSLReturnStatement>(fileName, line);
-        if (!Accept(';') && !ParseExpression(returnStatement->expression))
+        bool const hasValue = !Accept(';');
+        if (hasValue && !ParseExpression(returnStatement->expression))
         {
             return false;
         }
@@ -1927,7 +1931,7 @@ bool HLSLParser::ParseStatement(HLSLStatement*& statement, const HLSLType& retur
         }
 
         statement = returnStatement;
-        return Expect(';');
+        return !hasValue || Expect(';');
     }
 
     HLSLDeclaration* declaration = NULL;

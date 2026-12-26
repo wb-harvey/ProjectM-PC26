@@ -19,6 +19,11 @@ public:
 
     virtual ~MilkdropPresetLoadException() = default;
 
+    auto what() const noexcept -> const char* override
+    {
+        return m_message.c_str();
+    }
+
     const std::string& message() const
     {
         return m_message;

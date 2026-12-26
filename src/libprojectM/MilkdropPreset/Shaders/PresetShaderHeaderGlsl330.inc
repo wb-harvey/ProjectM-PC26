@@ -228,6 +228,13 @@ uniform float4x3 rot_rand4;
 #define mouse_w   _c14.w
 #define mouse_pos _c14.xy
 
+// There is no camera, so it looks like it's switched off (MilkDrop 3).
+#define webcam_on       0.0
+#define webcam_new      0.0
+#define webcam_motion   0.0
+#define webcam_motion_x 0.0
+#define webcam_motion_y 0.0
+
 #define sampler_FC_main sampler_fc_main
 #define sampler_PC_main sampler_pc_main
 #define sampler_FW_main sampler_fw_main

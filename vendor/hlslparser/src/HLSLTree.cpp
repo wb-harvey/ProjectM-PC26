@@ -1057,7 +1057,11 @@ void HLSLTreeVisitor::VisitExpression(HLSLExpression * node)
 
 void HLSLTreeVisitor::VisitReturnStatement(HLSLReturnStatement * node)
 {
-    VisitExpression(node->expression);
+    // There is no expression in functions without a result.
+    if (node->expression != NULL)
+    {
+        VisitExpression(node->expression);
+    }
 }
 
 void HLSLTreeVisitor::VisitDiscardStatement(HLSLDiscardStatement * node) {}

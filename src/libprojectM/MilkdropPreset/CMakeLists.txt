@@ -47,6 +47,8 @@ add_library(MilkdropPreset OBJECT
         BlurTexture.hpp
         Border.cpp
         Border.hpp
+        BufferPasses.cpp
+        BufferPasses.hpp
         Constants.hpp
         CustomShape.cpp
         CustomShape.hpp
@@ -86,6 +88,8 @@ add_library(MilkdropPreset OBJECT
         PresetFileParser.hpp
         PresetState.cpp
         PresetState.hpp
+        ShadertoyCode.cpp
+        ShadertoyCode.hpp
         ShapePerFrameContext.cpp
         ShapePerFrameContext.hpp
         AudioVariables.cpp

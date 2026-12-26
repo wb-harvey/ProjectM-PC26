@@ -493,6 +493,10 @@ void PerPixelMesh::WarpedBlit(const PresetState& presetState,
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
     Renderer::Sampler::Unbind(0);
+    if (m_warpShader)
+    {
+        m_warpShader->UnbindSamplers();
+    }
     Renderer::Shader::Unbind();
 }
 

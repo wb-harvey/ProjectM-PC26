@@ -2,6 +2,7 @@
 
 #include "PerFrameContext.hpp"
 #include "PresetState.hpp"
+#include "ShadertoyCode.hpp"
 #include "Utils.hpp"
 
 #include <MilkdropStaticShaders.hpp>
@@ -52,6 +53,15 @@ void MilkdropShader::LoadCode(const std::string& presetShaderCode)
 {
     m_fragmentShaderCode = presetShaderCode;
     m_preprocessedCode = m_fragmentShaderCode;
+
+    m_isMainImage = m_type != ShaderType::WarpShader && ShadertoyCode::IsMainImage(m_preprocessedCode);
+    if (m_isMainImage)
+    {
+        m_preprocessedCode = ShadertoyCode::Translate(m_preprocessedCode);
+        GetReferencedSamplers(m_preprocessedCode);
+        PreprocessMainImage(m_preprocessedCode);
+        return;
+    }
 
     GetReferencedSamplers(m_preprocessedCode);
     PreprocessPresetShader(m_preprocessedCode);
@@ -118,6 +128,26 @@ void MilkdropShader::LoadTexturesAndCompile(PresetState& presetState)
                                                      presetState.waveTexture.Sampler(),
                                                      name,
                                                      name);
+            continue;
+        }
+
+        // The buffers of .milk3 presets are swapped in every frame.
+        if (lowerCaseName.length() == 4 && lowerCaseName.compare(0, 3, "buf") == 0 && lowerCaseName[3] >= 'a' && lowerCaseName[3] < 'a' + BufferCount)
+        {
+            int const index = lowerCaseName[3] - 'a';
+            auto const& buffer = presetState.buffers.at(index);
+            auto sampler = presetState.renderContext.textureManager->GetSampler(name);
+            if (buffer.texture && buffer.mipmap)
+            {
+                sampler = std::make_shared<Renderer::Sampler>(sampler->WrapMode(), sampler->FilterMode() == GL_NEAREST ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
+            }
+            m_bufferTextureDescriptors.emplace_back(index, Renderer::TextureSamplerDescriptor(buffer.texture ? buffer.texture : presetState.BlackTexture(), sampler, name, baseName));
+            continue;
+        }
+
+        if (lowerCaseName == "webcam")
+        {
+            m_textureSamplerDescriptors.emplace_back(presetState.BlackTexture(), presetState.renderContext.textureManager->GetSampler(name), name, baseName);
             continue;
         }
 
@@ -338,6 +368,15 @@ void MilkdropShader::LoadVariables(const PresetState& presetState, const PerFram
                                                     presetState.frameQVariables[i + 3]});
     }
 
+    if (m_isMainImage || m_type == ShaderType::BufferShader)
+    {
+        auto const& values = presetState.shadertoy;
+        SetImageSize(presetState.renderContext.viewportSizeX, presetState.renderContext.viewportSizeY);
+        m_shader.SetUniformFloat4("_b1", {values.time, values.delta, static_cast<float>(values.frame), presetState.renderContext.fps});
+        m_shader.SetUniformFloat4("_b2", {values.mouse[0], values.mouse[1], values.mouse[2], values.mouse[3]});
+        m_shader.SetUniformFloat4("_b3", {values.date[0], values.date[1], values.date[2], values.date[3]});
+    }
+
     // Bind all texture and sampler descriptors. This includes the main and blur textures.
     GLint textureUnit{0};
     for (auto& desc : m_mainTextureDescriptors)
@@ -345,6 +384,16 @@ void MilkdropShader::LoadVariables(const PresetState& presetState, const PerFram
         // Update main texture, swaps every frame.
         desc.Texture(presetState.mainTexture);
         desc.Bind(textureUnit, m_shader);
+        textureUnit++;
+    }
+    for (auto& desc : m_bufferTextureDescriptors)
+    {
+        auto const& texture = presetState.buffers.at(desc.first).texture;
+        if (texture)
+        {
+            desc.second.Texture(texture);
+        }
+        desc.second.Bind(textureUnit, m_shader);
         textureUnit++;
     }
     presetState.blurTexture.Bind(textureUnit, m_shader);
@@ -356,6 +405,24 @@ void MilkdropShader::LoadVariables(const PresetState& presetState, const PerFram
         }
         desc.Bind(textureUnit, m_shader);
         textureUnit++;
+    }
+    m_usedTextureUnits = textureUnit;
+}
+
+void MilkdropShader::SetImageSize(int width, int height) const
+{
+    m_shader.SetUniformFloat4("_b0", {width, height, 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height)});
+}
+
+void MilkdropShader::UnbindSamplers()
+{
+    if (m_bufferTextureDescriptors.empty())
+    {
+        return;
+    }
+    for (int unit = 0; unit < m_usedTextureUnits; unit++)
+    {
+        Renderer::Sampler::Unbind(unit);
     }
 }
 
@@ -430,6 +497,17 @@ void PS(float4 _vDiffuse : COLOR,
     if (found != std::string::npos)
     {
         std::string progMain = "{\nfloat3 ret = 0;\n";
+        if (m_type == ShaderType::BufferShader)
+        {
+            // Not macros as in the other shaders: functions in the common code can use these names for their parameters.
+            progMain.append("float ret_a = 1.0;\n"
+                            "float2 uv = _uv;\n"
+                            "float2 uv_orig = _uv;\n"
+                            "float2 _polar = (_uv * 2.0 - 1.0) * _c0.xy;\n"
+                            "float rad = length(_polar) / length(_c0.xy);\n"
+                            "float ang = atan2(_polar.y, _polar.x);\n"
+                            "if (ang < 0.0) ang += M_PI_2;\n");
+        }
         if (m_type == ShaderType::WarpShader)
         {
             progMain.append("_mv_tex_coords.xy = _uv.xy;\n");
@@ -445,8 +523,10 @@ void PS(float4 _vDiffuse : COLOR,
     found = program.rfind('}');
     if (found != std::string::npos)
     {
-        program.replace(int(found), 1, "_return_value = float4(ret.xyz, _vDiffuse.w);\n"
-                                       "}\n");
+        program.replace(int(found), 1, m_type == ShaderType::BufferShader ? "_return_value = float4(ret.xyz, ret_a);\n"
+                                                                            "}\n"
+                                                                          : "_return_value = float4(ret.xyz, _vDiffuse.w);\n"
+                                                                            "}\n");
     }
     else
     {
@@ -514,6 +594,11 @@ void PS(float4 _vDiffuse : COLOR,
                           "#define uv _uv.xy\n"
                           "#define uv_orig _uv.zw\n");
     }
+    else if (m_type == ShaderType::BufferShader)
+    {
+        fullSource.append(ShadertoyCode::Values());
+        fullSource.append("#define hue_shader _vDiffuse.xyz\n");
+    }
     else
     {
         fullSource.append("#define rad _rad_ang.x\n"
@@ -526,6 +611,24 @@ void PS(float4 _vDiffuse : COLOR,
     fullSource.append(program);
 
     program = fullSource;
+}
+
+void MilkdropShader::PreprocessMainImage(std::string& program) const
+{
+    // Both kinds of shaders get their coordinates from the top, but Shadertoy counts from the bottom.
+    program = ShadertoyCode::PrefixHeader(MilkdropStaticShaders::Get()->GetPresetShaderHeader()) +
+              ShadertoyCode::Values() +
+              ShadertoyCode::Functions() +
+              program + R"(
+void PS(float4 _vDiffuse : COLOR,
+        float2 _uv : TEXCOORD0,
+        float2 _rad_ang : TEXCOORD1,
+        out float4 _return_value : COLOR)
+{
+    float4 _color = float4(0.0, 0.0, 0.0, 0.0);
+    mainImage(_color, float2(_uv.x, 1.0 - _uv.y) * _b0.xy);
+    _return_value = )" +
+              (m_type == ShaderType::BufferShader ? "_color" : "float4(_color.xyz, _vDiffuse.w)") + ";\n}\n";
 }
 
 void MilkdropShader::GetReferencedSamplers(const std::string& program)
@@ -676,6 +779,10 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
     {
         shaderTypeString = "warp";
     }
+    else if (m_type == ShaderType::BufferShader)
+    {
+        shaderTypeString = "buffer";
+    }
 
     M4::GLSLGenerator generator;
     M4::Allocator allocator;
@@ -713,6 +820,11 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
     {
         samplerDeclarations.insert(desc.SamplerDeclaration());
         texSizeDeclarations.insert(desc.TexSizeDeclaration());
+    }
+    for (const auto& desc : m_bufferTextureDescriptors)
+    {
+        samplerDeclarations.insert(desc.second.SamplerDeclaration());
+        texSizeDeclarations.insert(desc.second.TexSizeDeclaration());
     }
     for (const auto& desc : presetState.blurTexture.GetDescriptorsForBlurLevel(m_maxBlurLevelRequired))
     {

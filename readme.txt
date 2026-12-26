@@ -52,6 +52,8 @@ WHAT IS DIFFERENT
                                                   in presets with many shapes
   Double presets         Not supported            Read and drawn, with all 30
   (.milk2 files)                                  blend patterns and sprites
+  Presets with buffers   Not supported            Read and drawn, see
+  (.milk3 files)                                  "MILKDROP 3"
   MilkDrop 3 extras in   Not supported            Supported, see "MILKDROP 3"
   .milk files
 
@@ -62,6 +64,11 @@ MILKDROP 3
 A .milk2 file holds two presets that are drawn into one picture. The file sets
 the blend pattern (circle, star, plasma and so on), how much of each preset is
 visible, and sometimes a sprite, which is a picture with its own movement.
+
+A .milk3 file can draw up to four more images, the buffers A to D, before the
+normal shaders. Each buffer remembers its last image, which makes fluids and
+particles possible. Its shaders can also be written in the style of Shadertoy,
+with a mainImage() function.
 
 These additions work in .milk files and in both halves of a .milk2 file:
 
@@ -116,6 +123,14 @@ on screen. Only part of the collection was compared with MilkDrop by picture.
 KNOWN LIMITS
 ------------
 
+- .milk3 files: 9 of the 20 that come with MilkDrop 3.40 are not locked. All
+  9 draw without errors. Their pictures were compared side by side with
+  MilkDrop 3.40, with the same music, and look alike, except that 3D waves
+  stay flat (the turning "3" in "MilkDrop 340"). The other 11 are locked
+  and are refused.
+- There is no webcam. The webcam presets show the figure they draw when the
+  camera is off. Waves and shapes are flat, also in presets that use the 3D
+  settings of MilkDrop 3.40.
 - Some presets that come with MilkDrop 3 have locked shaders (lines starting
   with MD31= or MD32=). Only MilkDrop 3 can read these. They load here, but
   are drawn with the simple placeholder shader in the file.
