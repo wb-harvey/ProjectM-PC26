@@ -6,6 +6,9 @@ Version 4.8.11
 ProjectM-PC26 is a changed version (a fork) of libprojectM 4.1.8, the
 open-source library that draws MilkDrop music visualizations with OpenGL.
 
+ProjectM-PC26 plays unlocked MilkDrop 3.37 and 3.40 presets (.milk, .milk2,
+.milk3), without webcam or 3D waves and shapes.
+
   This fork:         https://github.com/wb-harvey/ProjectM-PC26
   Original projectM: https://github.com/projectM-visualizer/projectm
 

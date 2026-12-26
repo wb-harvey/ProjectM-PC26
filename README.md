@@ -1,10 +1,11 @@
 # ProjectM-PC26
 
-Fork of ProjectM to support .Milk and .Milk2 files
+ProjectM-PC26 plays unlocked MilkDrop 3.37 and 3.40 presets (`.milk`, `.milk2`, `.milk3`), without webcam or 3D waves and
+shapes.
 
 Version 4.8.11, based on libprojectM 4.1.8. Changed in December 2026: many presets that stayed black in projectM now
 draw like they do in MilkDrop (reading of equations, shader arithmetic, textured shapes, waveforms, blur, 3D noise,
-pixel alignment and colors). The MilkDrop 3 extras, including .milk2 double presets, are supported. On Windows, build
+pixel alignment and colors). The MilkDrop 3 extras, including .milk2 double presets and .milk3 presets with buffers, are supported. On Windows, build
 with `build-windows.ps1`. See [readme.txt](readme.txt) for the differences and [changelog.md](changelog.md) for the changes.
 
 The original projectM README follows.
