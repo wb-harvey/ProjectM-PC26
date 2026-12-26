@@ -19,6 +19,8 @@ namespace MilkdropPreset {
 class FinalComposite : public Renderer::RenderItem
 {
 public:
+    ~FinalComposite() override;
+
     FinalComposite();
 
     void InitVertexAttrib() override;

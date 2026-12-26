@@ -101,6 +101,10 @@ public:
 
     void ResetTextures();
 
+    /**
+     * @brief Renders a frame. If a preset causes an error, it is removed and the "preset switch failed" event is sent.
+     * The next frame then shows the idle preset, unless another one is loaded before.
+     */
     void RenderFrame();
 
     void SetBeatSensitivity(float sensitivity);
@@ -185,6 +189,8 @@ public:
 
 private:
     void Initialize();
+
+    void RenderPresets();
 
     void StartPresetTransition(std::unique_ptr<Preset>&& preset, bool hardCut);
 

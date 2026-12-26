@@ -98,6 +98,22 @@ void ProjectM::RenderFrame()
         return;
     }
 
+    try
+    {
+        RenderPresets();
+    }
+    catch (const std::exception& ex)
+    {
+        m_transition.reset();
+        m_transitioningPreset.reset();
+        m_activePreset.reset();
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        PresetSwitchFailedEvent("", ex.what());
+    }
+}
+
+void ProjectM::RenderPresets()
+{
     // Update FPS and other timer values.
     m_timeKeeper->UpdateTimers();
 
@@ -223,7 +239,6 @@ void ProjectM::Initialize()
 void ProjectM::LoadIdlePreset()
 {
     LoadPresetFile("idle://Geiss & Sperl - Feedback (projectM idle HDR mix).milk", false);
-    assert(m_activePreset);
 }
 
 void ProjectM::SetWindowSize(uint32_t width, uint32_t height)

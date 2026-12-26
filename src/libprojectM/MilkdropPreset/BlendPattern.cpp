@@ -269,6 +269,9 @@ auto BlendPattern::Plasma(const BlendSettings& settings, int gridX, int gridY, d
     bool const isPlasma3 = settings.pattern == "plasma3";
     subdivide(0, gridX, 0, gridY, isPlasma3 ? 0.75 : 0.25);
 
+    // Finding the range doesn't work with invalid numbers.
+    std::replace_if(values.begin(), values.end(), [](double value) { return !std::isfinite(value); }, 0.0);
+
     // Stretch to 0..1.
     auto const range = std::minmax_element(values.begin(), values.end());
     double lowest = *range.first;

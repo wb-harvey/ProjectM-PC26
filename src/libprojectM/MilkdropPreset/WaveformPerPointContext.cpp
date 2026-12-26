@@ -1,5 +1,7 @@
 #include "WaveformPerPointContext.hpp"
 
+#include "EquationCode.hpp"
+
 #include "CustomWaveform.hpp"
 #include "PerFrameContext.hpp"
 
@@ -95,7 +97,7 @@ void WaveformPerPointContext::CompilePerPointCode(const std::string& perPointCod
         return;
     }
 
-    perPointCodeHandle = projectm_eval_code_compile(perPointCodeContext, perPointCode.c_str());
+    perPointCodeHandle = EquationCode::Compile(perPointCodeContext, perPointCode.c_str());
     if (perPointCodeHandle == nullptr)
     {
 #ifdef MILKDROP_PRESET_DEBUG

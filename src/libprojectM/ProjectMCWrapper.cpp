@@ -34,6 +34,21 @@ libprojectM::projectMWrapper* handle_to_instance(projectm_handle instance)
     return reinterpret_cast<libprojectM::projectMWrapper*>(instance);
 }
 
+/**
+ * @brief Runs a function and keeps all exceptions inside of the library. Most applications can't catch them.
+ */
+template<class Function>
+static void KeepExceptions(Function&& function) noexcept
+{
+    try
+    {
+        function();
+    }
+    catch (...)
+    {
+    }
+}
+
 char* projectm_alloc_string(unsigned int length)
 {
     try
@@ -84,15 +99,19 @@ void projectm_load_preset_file(projectm_handle instance, const char* filename,
                                bool smooth_transition)
 {
     auto projectMInstance = handle_to_instance(instance);
-    projectMInstance->LoadPresetFile(filename, smooth_transition);
+    KeepExceptions([&]() {
+        projectMInstance->LoadPresetFile(filename != nullptr ? filename : "", smooth_transition);
+    });
 }
 
 void projectm_load_preset_data(projectm_handle instance, const char* data,
                                bool smooth_transition)
 {
-    std::stringstream presetDataStream(data);
     auto projectMInstance = handle_to_instance(instance);
-    projectMInstance->LoadPresetData(presetDataStream, smooth_transition);
+    KeepExceptions([&]() {
+        std::stringstream presetDataStream(data != nullptr ? data : "");
+        projectMInstance->LoadPresetData(presetDataStream, smooth_transition);
+    });
 }
 
 void projectm_set_preset_switch_requested_event_callback(projectm_handle instance,
@@ -117,20 +136,27 @@ void projectm_set_texture_search_paths(projectm_handle instance,
 {
     auto projectMInstance = handle_to_instance(instance);
 
-    std::vector<std::string> texturePaths;
+    KeepExceptions([&]() {
+        std::vector<std::string> texturePaths;
 
-    for (size_t index = 0; index < count; index++)
-    {
-        texturePaths.emplace_back(texture_search_paths[index]);
-    }
+        for (size_t index = 0; index < count; index++)
+        {
+            if (texture_search_paths[index] != nullptr)
+            {
+                texturePaths.emplace_back(texture_search_paths[index]);
+            }
+        }
 
-    projectMInstance->SetTexturePaths(texturePaths);
+        projectMInstance->SetTexturePaths(texturePaths);
+    });
 }
 
 void projectm_reset_textures(projectm_handle instance)
 {
     auto projectMInstance = handle_to_instance(instance);
-    projectMInstance->ResetTextures();
+    KeepExceptions([&]() {
+        projectMInstance->ResetTextures();
+    });
 }
 
 void projectm_get_version_components(int* major, int* minor, int* patch)
@@ -168,7 +194,9 @@ char* projectm_get_vcs_version_string()
 void projectm_opengl_render_frame(projectm_handle instance)
 {
     auto projectMInstance = handle_to_instance(instance);
-    projectMInstance->RenderFrame();
+    KeepExceptions([&]() {
+        projectMInstance->RenderFrame();
+    });
 }
 
 void projectm_set_beat_sensitivity(projectm_handle instance, float sensitivity)

@@ -1285,6 +1285,50 @@ HLSLParser::HLSLParser(Allocator* allocator, HLSLTree* tree) :
     m_tree = tree;
 }
 
+HLSLParser::Nesting::Nesting(HLSLParser& parser)
+    : m_parser(parser)
+    , m_outerHeight(parser.m_height)
+{
+    m_parser.m_nesting++;
+    m_parser.m_height = 0;
+}
+
+HLSLParser::Nesting::~Nesting()
+{
+    m_parser.m_nesting--;
+    m_parser.m_height = std::max(m_outerHeight, m_parser.m_height);
+}
+
+bool HLSLParser::Nesting::IsTooDeep()
+{
+    if (m_parser.m_nesting <= s_maxNesting)
+    {
+        return false;
+    }
+    m_parser.m_tokenizer.Error("code is nested too deeply");
+    return true;
+}
+
+bool HLSLParser::AddLevel()
+{
+    if (++m_height <= s_maxHeight)
+    {
+        return true;
+    }
+    m_tokenizer.Error("expression is too long");
+    return false;
+}
+
+bool HLSLParser::CheckMacroSize(size_t size)
+{
+    if (!m_macroError && size > s_maxMacroSize)
+    {
+        m_tokenizer.Error("macros expand to too much code");
+        m_macroError = true;
+    }
+    return !m_macroError;
+}
+
 bool HLSLParser::Accept(int token)
 {
     if (m_tokenizer.GetToken() == token)
@@ -1711,6 +1755,12 @@ bool HLSLParser::ParseBlock(HLSLStatement*& firstStatement, const HLSLType& retu
 
 bool HLSLParser::ParseStatement(HLSLStatement*& statement, const HLSLType& returnType)
 {
+    Nesting nesting(*this);
+    if (nesting.IsTooDeep())
+    {
+        return false;
+    }
+
     const char* fileName = GetFileName();
     int         line     = GetLineNumber();
 
@@ -2125,8 +2175,9 @@ bool HLSLParser::ParseExpression(HLSLExpression*& expression)
     HLSLBinaryOp assignOp;
     if (AcceptAssign(assignOp))
     {
+        Nesting nesting(*this);
         HLSLExpression* expression2 = NULL;
-        if (!ParseExpression(expression2))
+        if (nesting.IsTooDeep() || !ParseExpression(expression2) || !AddLevel())
         {
             return false;
         }
@@ -2163,7 +2214,7 @@ bool HLSLParser::ParseExpressionSequence(HLSLExpression*& expression)
     while (Accept(','))
     {
         HLSLExpression* expression2 = NULL;
-        if (!ParseExpression(expression2))
+        if (!ParseExpression(expression2) || !AddLevel())
         {
             return false;
         }
@@ -2279,7 +2330,8 @@ bool HLSLParser::ParseBinaryExpression(int priority, HLSLExpression*& expression
     const char* fileName = GetFileName();
     int         line     = GetLineNumber();
 
-    if (!ParseTerminalExpression(expression))
+    Nesting nesting(*this);
+    if (nesting.IsTooDeep() || !ParseTerminalExpression(expression))
     {
         return false;
     }
@@ -2300,7 +2352,7 @@ bool HLSLParser::ParseBinaryOperators(int priority, HLSLExpression*& expression)
         {
             HLSLExpression* expression2 = NULL;
             ASSERT( binaryOp < sizeof(_binaryOpPriority) / sizeof(int) );
-            if (!ParseBinaryExpression(_binaryOpPriority[binaryOp], expression2))
+            if (!ParseBinaryExpression(_binaryOpPriority[binaryOp], expression2) || !AddLevel())
             {
                 return false;
             }
@@ -2331,7 +2383,7 @@ bool HLSLParser::ParseBinaryOperators(int priority, HLSLExpression*& expression)
 
             HLSLExpression* expression1 = NULL;
             HLSLExpression* expression2 = NULL;
-            if (!ParseBinaryExpression(0, expression1) || !Expect(':') || !ParseBinaryExpression(_conditionalOpPriority - 1, expression2))
+            if (!ParseBinaryExpression(0, expression1) || !Expect(':') || !ParseBinaryExpression(_conditionalOpPriority - 1, expression2) || !AddLevel())
             {
                 return false;
             }
@@ -2383,6 +2435,12 @@ bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression)
 {
     const char* fileName = GetFileName();
     int         line     = GetLineNumber();
+
+    Nesting nesting(*this);
+    if (nesting.IsTooDeep() || !AddLevel())
+    {
+        return false;
+    }
 
     HLSLUnaryOp unaryOp;
     if (AcceptUnaryOperator(true, unaryOp))
@@ -2647,6 +2705,10 @@ bool HLSLParser::ParsePostfixOperators(HLSLExpression*& expression)
         HLSLUnaryOp unaryOp2;
         while (AcceptUnaryOperator(false, unaryOp2))
         {
+            if (!AddLevel())
+            {
+                return false;
+            }
             HLSLUnaryExpression* unaryExpression = m_tree->AddNode<HLSLUnaryExpression>(fileName, line);
             unaryExpression->unaryOp = unaryOp2;
             unaryExpression->expression = expression;
@@ -2660,7 +2722,7 @@ bool HLSLParser::ParsePostfixOperators(HLSLExpression*& expression)
         {
             HLSLMemberAccess* memberAccess = m_tree->AddNode<HLSLMemberAccess>(fileName, line);
             memberAccess->object = expression;
-            if (!ExpectIdentifier(memberAccess->field))
+            if (!ExpectIdentifier(memberAccess->field) || !AddLevel())
             {
                 return false;
             }
@@ -2678,7 +2740,7 @@ bool HLSLParser::ParsePostfixOperators(HLSLExpression*& expression)
         {
             HLSLArrayAccess* arrayAccess = m_tree->AddNode<HLSLArrayAccess>(fileName, line);
             arrayAccess->array = expression;
-            if (!ParseExpression(arrayAccess->index) || !Expect(']'))
+            if (!ParseExpression(arrayAccess->index) || !Expect(']') || !AddLevel())
             {
                 return false;
             }
@@ -3593,8 +3655,8 @@ private:
 
     long ParseOperand()
     {
-        // Also stops macros using each other.
-        if (m_failed || ++m_operands > 1000)
+        // Also stops macros using each other. All macros used in the condition count together.
+        if (m_failed || ++*m_operands > 1000)
         {
             m_failed = true;
             return 0;
@@ -3641,14 +3703,17 @@ private:
         }
         PreprocessorCondition value(macro->second, m_macros);
         value.m_depth = m_depth + 1;
+        value.m_operands = m_operands;
         long const result = value.ParseOr();
+        m_failed = m_failed || *m_operands > 1000;
         return value.m_failed ? 0 : result;
     }
 
     std::string const m_text;
     const MacroMap& m_macros;
     size_t m_pos = 0;
-    int m_operands = 0;
+    int m_ownOperands = 0;
+    int* m_operands = &m_ownOperands;
     int m_depth = 0;
     bool m_failed = false;
 };
@@ -3901,7 +3966,7 @@ bool HLSLParser::ParsePreprocessorDefine()
         }
 
         // Macro value
-        while(m_tokenizer.GetToken() != HLSLToken_EndOfLine)
+        while(m_tokenizer.GetToken() != HLSLToken_EndOfLine && m_tokenizer.GetToken() != HLSLToken_EndOfStream)
         {
             bool addOriginalSource = true;
 
@@ -3938,7 +4003,7 @@ bool HLSLParser::ParsePreprocessorDefine()
     else
     {
         // Macro value
-        while(m_tokenizer.GetToken() != HLSLToken_EndOfLine)
+        while(m_tokenizer.GetToken() != HLSLToken_EndOfLine && m_tokenizer.GetToken() != HLSLToken_EndOfStream)
         {
             const char * start = m_tokenizer.getLastPos(true);
 
@@ -3981,7 +4046,10 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
     {
         if (m_tokenizer.GetToken() == HLSLToken_PreprocessorDefine)
         {
-            ParsePreprocessorDefine();
+            if (!ParsePreprocessorDefine() && m_macros.GetSize() > 0 && m_macros[m_macros.GetSize() - 1]->value == NULL)
+            {
+                return false;
+            }
         }
 
         m_tokenizer.Next();
@@ -3990,8 +4058,17 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
 
     // Second pass, propagate macros definitions across macros values
     int index = 0;
+    int passes = 0;
+    size_t expandedSize = 0;
     while (index <  m_macros.GetSize())
     {
+        // Macros can use each other in a circle, or multiply in size with each level.
+        if (passes++ > 200)
+        {
+            m_tokenizer.Error("macros use each other");
+            return false;
+        }
+
         HLSLMacro * macro = m_macros[index];
         m_tokenizer = HLSLTokenizer(fileName, macro->value, strlen(macro->value));
         std::string valueProcessed;
@@ -3999,7 +4076,8 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
         while (m_tokenizer.GetToken() != HLSLToken_EndOfStream)
         {
             bool addOriginalSource = true;
-            if (m_tokenizer.GetToken() == HLSLToken_Identifier)
+            // As in C, a macro isn't replaced again inside of its own value.
+            if (m_tokenizer.GetToken() == HLSLToken_Identifier && !String_Equal(macro->name, m_tokenizer.GetIdentifier()))
             {
                 HLSLMacro * matchedMacro = ProcessMacroFromIdentifier(valueProcessed, addOriginalSource);
                 if (matchedMacro != NULL)
@@ -4019,8 +4097,14 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
                                       m_tokenizer.getCurrentPos() - m_tokenizer.getLastPos(true));
             }
 
+            if (!CheckMacroSize(expandedSize + valueProcessed.size()))
+            {
+                return false;
+            }
+
             m_tokenizer.Next();
         }
+        expandedSize += valueProcessed.size();
 
         if (valueProcessed == "main")
 		{
@@ -4037,6 +4121,7 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
         else
         {
             index++;
+            passes = 0;
         }
     }
 
@@ -4066,7 +4151,7 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
         if (m_tokenizer.GetToken() == HLSLToken_PreprocessorDefine)
         {
             // Skip macros definition
-            while(m_tokenizer.GetToken() != HLSLToken_EndOfLine)
+            while(m_tokenizer.GetToken() != HLSLToken_EndOfLine && m_tokenizer.GetToken() != HLSLToken_EndOfStream)
             {
                 m_tokenizer.Next(false);
             }
@@ -4075,7 +4160,13 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
         }
         else if (m_tokenizer.GetToken() == HLSLToken_Identifier)
         {
+            size_t const oldSize = sourcePreprocessed.size();
             ProcessMacroFromIdentifier(sourcePreprocessed, addOriginalSource);
+            expandedSize += sourcePreprocessed.size() - oldSize;
+            if (!CheckMacroSize(expandedSize))
+            {
+                return false;
+            }
         }
 
         if (addOriginalSource)
@@ -4087,8 +4178,8 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
         m_tokenizer.Next();
     }
 
-
-    return true;
+    // After an error, the rest of the code is missing.
+    return !m_tokenizer.HasError();
 }
 
 
@@ -4192,7 +4283,20 @@ bool HLSLParser::ProcessMacroArguments(HLSLMacro* macro, std::string & sourcePre
         }
         else if (m_tokenizer.GetToken() == HLSLToken_Identifier)
         {
-            ProcessMacroFromIdentifier(argValue, addToValue);
+            if (++m_macroNesting > s_maxMacroNesting)
+            {
+                m_tokenizer.Error("macros are nested too deeply");
+                m_macroError = true;
+            }
+            else
+            {
+                ProcessMacroFromIdentifier(argValue, addToValue);
+            }
+            m_macroNesting--;
+            if (!CheckMacroSize(argValue.size()))
+            {
+                return false;
+            }
         }
 
         if (addToValue)
@@ -4227,10 +4331,20 @@ bool HLSLParser::ProcessMacroArguments(HLSLMacro* macro, std::string & sourcePre
         }
         else if (macro->value[index] == '#' && argFound)
         {
-            unsigned indexArg = std::stoi(arg);
-            if (indexArg < argumentsValues.size())
+            bool const isIndex = !arg.empty() && arg.length() < 6 && arg.find_first_not_of("0123456789") == std::string::npos;
+            unsigned const indexArg = isIndex ? std::stoi(arg) : 0;
+            if (!isIndex)
+            {
+                // Not an argument, but a # in the macro itself.
+                sourcePreprocessed.append("#" + arg + "#");
+            }
+            else if (indexArg < argumentsValues.size())
             {
                 sourcePreprocessed.append(argumentsValues[indexArg]);
+                if (!CheckMacroSize(sourcePreprocessed.size()))
+                {
+                    return false;
+                }
             }
             argFound = false;
         }

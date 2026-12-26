@@ -1,5 +1,7 @@
 #include "ShapePerFrameContext.hpp"
 
+#include "EquationCode.hpp"
+
 #include "CustomShape.hpp"
 #include "PerFrameContext.hpp"
 
@@ -145,7 +147,7 @@ void ShapePerFrameContext::EvaluateInitCode(const std::string& perFrameInitCode,
         return;
     }
 
-    auto* initCode = projectm_eval_code_compile(perFrameCodeContext, perFrameInitCode.c_str());
+    auto* initCode = EquationCode::Compile(perFrameCodeContext, perFrameInitCode.c_str());
     if (initCode == nullptr)
     {
 #ifdef MILKDROP_PRESET_DEBUG
@@ -173,7 +175,7 @@ void ShapePerFrameContext::CompilePerFrameCode(const std::string& perFrameCode,
         return;
     }
 
-    perFrameCodeHandle = projectm_eval_code_compile(perFrameCodeContext, perFrameCode.c_str());
+    perFrameCodeHandle = EquationCode::Compile(perFrameCodeContext, perFrameCode.c_str());
     if (perFrameCodeHandle == nullptr)
     {
 #ifdef MILKDROP_PRESET_DEBUG

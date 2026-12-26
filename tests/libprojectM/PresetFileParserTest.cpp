@@ -237,3 +237,15 @@ TEST(PresetFileParser, MouseVariables)
     EXPECT_TRUE(code.find("pm_mouse_Y") != std::string::npos);
     EXPECT_TRUE(code.find("mymouse") != std::string::npos);
 }
+
+TEST(PresetFileParser, GetFloatNotFinite)
+{
+    PresetFileParser parser;
+    std::istringstream stream("a=nan\nb=-inf\nc=1e400\nd=1e30\n");
+    ASSERT_TRUE(parser.Read(stream));
+
+    EXPECT_FLOAT_EQ(parser.GetFloat("a", 123.0f), 123.0f);
+    EXPECT_FLOAT_EQ(parser.GetFloat("b", 123.0f), 123.0f);
+    EXPECT_FLOAT_EQ(parser.GetFloat("c", 123.0f), 123.0f);
+    EXPECT_FLOAT_EQ(parser.GetFloat("d", 123.0f), 1.0e30f);
+}

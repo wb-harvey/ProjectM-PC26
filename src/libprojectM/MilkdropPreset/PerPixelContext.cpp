@@ -1,5 +1,7 @@
 #include "PerPixelContext.hpp"
 
+#include "EquationCode.hpp"
+
 
 #ifdef MILKDROP_PRESET_DEBUG
 #include <iostream>
@@ -117,7 +119,7 @@ void PerPixelContext::CompilePerPixelCode(const std::string& perPixelCode)
         return;
     }
 
-    perPixelCodeHandle = projectm_eval_code_compile(perPixelCodeContext, perPixelCode.c_str());
+    perPixelCodeHandle = EquationCode::Compile(perPixelCodeContext, perPixelCode.c_str());
     if (perPixelCodeHandle == nullptr)
     {
 #ifdef MILKDROP_PRESET_DEBUG

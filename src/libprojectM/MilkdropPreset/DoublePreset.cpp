@@ -1,5 +1,6 @@
 #include "DoublePreset.hpp"
 
+#include "EquationCode.hpp"
 #include "PresetFileParser.hpp"
 
 #include <algorithm>
@@ -44,6 +45,8 @@ DoublePreset::DoublePreset(const DoublePresetFile& file)
 
 void DoublePreset::Initialize(const Renderer::RenderContext& renderContext)
 {
+    EquationCode::ResetLoopLimit();
+
     SetSize(renderContext);
     SetMainTexture(m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0));
 
@@ -67,6 +70,8 @@ void DoublePreset::Initialize(const Renderer::RenderContext& renderContext)
 
 void DoublePreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audioData, const Renderer::RenderContext& renderContext)
 {
+    EquationCode::ResetLoopLimit();
+
     if (SetSize(renderContext))
     {
         m_isFirstFrame = true;

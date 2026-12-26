@@ -261,3 +261,81 @@ TEST(HLSLParser, AnyAndAllOfBooleans)
     auto const result = Translate("", "bool2 b = bool2(uv.x > 0.0, uv.y > 0.0); c = any(b) && all(b) ? 1.0 : 0.0;");
     EXPECT_FALSE(Contains(result, "error"));
 }
+
+TEST(HLSLParser, LongNames)
+{
+    EXPECT_FALSE(Contains(Translate("", "float " + std::string(255, 'a') + " = 1.0; c = 1.0;"), "error"));
+    EXPECT_TRUE(Contains(Translate("", "float " + std::string(256, 'a') + " = 1.0; c = 1.0;"), "error"));
+    EXPECT_TRUE(Contains(Translate("", "float " + std::string(100000, 'a') + " = 1.0; c = 1.0;"), "error"));
+}
+
+TEST(HLSLParser, DamagedMacros)
+{
+    for (auto const* macro : {"#define A(1) 1\n", "#define A(x\n", "#define A(x, 1\n", "#define A 1 /* not closed\n"})
+    {
+        EXPECT_TRUE(Contains(Translate(macro, "c = 1.0;"), "error")) << macro;
+    }
+    // A # which doesn't belong to an argument.
+    EXPECT_TRUE(Contains(Translate("#define A(x) x#y#x\n", "c = A(1.0);"), "error"));
+}
+
+TEST(HLSLParser, MacrosUsingThemselves)
+{
+    // The inner name is not replaced again.
+    EXPECT_FALSE(Contains(Translate("#define sin(x) (sin(x) + 1.0)\n", "c = sin(1.0);"), "error"));
+    EXPECT_TRUE(Contains(Translate("#define A(x) A(x) + 1\n", "c = A(1.0);"), "error"));
+    EXPECT_TRUE(Contains(Translate("#define A B\n#define B A\n", "c = A;"), "error"));
+    EXPECT_TRUE(Contains(Translate("#define A B\n#define B C\n#define C B\n", "c = A;"), "error"));
+}
+
+TEST(HLSLParser, MacrosMultiplyingInSize)
+{
+    std::string macros;
+    std::string conditions;
+    for (int i = 0; i < 30; i++)
+    {
+        auto const next = "A" + std::to_string(i + 1);
+        macros += "#define A" + std::to_string(i) + " " + next + " + " + next + "\n";
+        conditions += "#define A" + std::to_string(i) + " " + next;
+        for (int j = 0; j < 50; j++)
+        {
+            conditions += "||" + next;
+        }
+        conditions += "\n";
+    }
+    EXPECT_TRUE(Contains(Translate(macros + "#define A30 1.0\n", "c = A0;"), "error"));
+    EXPECT_TRUE(Contains(Translate(conditions + "#if A0\n#endif\n", "c = 1.0;"), "error"));
+}
+
+TEST(HLSLParser, DeepNesting)
+{
+    auto const repeat = [](const std::string& text, int count) {
+        std::string result;
+        for (int i = 0; i < count; i++)
+        {
+            result += text;
+        }
+        return result;
+    };
+    auto const nested = [&repeat](const std::string& begin, const std::string& end, int count) {
+        return "c = " + repeat(begin, count) + "1.0" + repeat(end, count) + ";";
+    };
+
+    EXPECT_FALSE(Contains(Translate("", nested("(", ")", 100)), "error"));
+    EXPECT_FALSE(Contains(Translate("", nested("1.0 + ", "", 400)), "error"));
+    for (int const count : {3000, 100000})
+    {
+        EXPECT_TRUE(Contains(Translate("", nested("(", ")", count)), "error"));
+        EXPECT_TRUE(Contains(Translate("", nested("sin(", ")", count)), "error"));
+        EXPECT_TRUE(Contains(Translate("", nested("-", "", count)), "error"));
+        EXPECT_TRUE(Contains(Translate("", nested("(true ? ", " : 0.0)", count)), "error"));
+        EXPECT_TRUE(Contains(Translate("", nested("true ? 1.0 : ", "", count)), "error"));
+        EXPECT_TRUE(Contains(Translate("", nested("1.0 + ", "", count)), "error"));
+        EXPECT_TRUE(Contains(Translate("", nested("c = ", "", count)), "error"));
+        EXPECT_TRUE(Contains(Translate("", repeat("{", count) + "c = 1.0;" + repeat("}", count)), "error"));
+        EXPECT_TRUE(Contains(Translate("", repeat("if (true) ", count) + "c = 1.0;"), "error"));
+    }
+
+    // Many small expressions next to each other are no problem.
+    EXPECT_FALSE(Contains(Translate("", "c = 0.0;" + repeat("c += sin(1.0 + 2.0) + max(1.0 + 2.0, 3.0 * 4.0);\n", 3000)), "error"));
+}

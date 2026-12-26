@@ -5,10 +5,13 @@
 #include <Renderer/TextureManager.hpp>
 #include <Renderer/RenderItem.hpp>
 
+#include <algorithm>
 #include <vector>
 
 namespace libprojectM {
 namespace MilkdropPreset {
+
+static constexpr int CustomShapeMaxInstances = 1024; //!< Same limit as in MilkDrop.
 
 CustomShape::CustomShape(PresetState& presetState)
     : m_presetState(presetState)
@@ -83,7 +86,7 @@ void CustomShape::Initialize(PresetFileParser& parsedFile, int index)
     m_additive = parsedFile.GetBool(shapecodePrefix + "additive", m_additive);
     m_thickOutline = parsedFile.GetBool(shapecodePrefix + "thickOutline", m_thickOutline);
     m_textured = parsedFile.GetBool(shapecodePrefix + "textured", m_textured);
-    m_instances = parsedFile.GetInt(shapecodePrefix + "num_inst", m_instances);
+    m_instances = std::min(CustomShapeMaxInstances, parsedFile.GetInt(shapecodePrefix + "num_inst", m_instances));
     m_x = parsedFile.GetFloat(shapecodePrefix + "x", m_x);
     m_y = parsedFile.GetFloat(shapecodePrefix + "y", m_y);
     m_radius = parsedFile.GetFloat(shapecodePrefix + "rad", m_radius);

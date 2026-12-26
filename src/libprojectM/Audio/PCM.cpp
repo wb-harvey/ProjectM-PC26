@@ -6,6 +6,21 @@
 namespace libprojectM {
 namespace Audio {
 
+namespace {
+
+/**
+ * @brief Replaces invalid samples with silence and limits the others.
+ * The averages used to detect the volume would never recover from an infinite value or NaN, and only slowly from a
+ * very large one. Normal samples are between -1 and 1.
+ */
+auto SafeSample(float sample) -> float
+{
+    constexpr float limit{10.0f};
+    return std::isfinite(sample) ? std::min(std::max(sample, -limit), limit) : 0.0f;
+}
+
+} // namespace
+
 template<
     int signalAmplitude,
     int signalOffset,
@@ -15,7 +30,7 @@ void PCM::AddToBuffer(
     uint32_t channels,
     size_t const sampleCount)
 {
-    if (channels == 0 || sampleCount == 0)
+    if (samples == nullptr || channels == 0 || sampleCount == 0)
     {
         return;
     }
@@ -23,10 +38,10 @@ void PCM::AddToBuffer(
     for (size_t i = 0; i < sampleCount; i++)
     {
         size_t const bufferOffset = (m_start + i) % AudioBufferSamples;
-        m_inputBufferL[bufferOffset] = 128.0f * (static_cast<float>(samples[0 + i * channels]) - float(signalOffset)) / float(signalAmplitude);
+        m_inputBufferL[bufferOffset] = 128.0f * SafeSample((static_cast<float>(samples[0 + i * channels]) - float(signalOffset)) / float(signalAmplitude));
         if (channels > 1)
         {
-            m_inputBufferR[bufferOffset] = 128.0f * (static_cast<float>(samples[1 + i * channels]) - float(signalOffset)) / float(signalAmplitude);
+            m_inputBufferR[bufferOffset] = 128.0f * SafeSample((static_cast<float>(samples[1 + i * channels]) - float(signalOffset)) / float(signalAmplitude));
         }
         else
         {

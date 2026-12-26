@@ -10,6 +10,23 @@ programming interface is that of libprojectM 4 and the library file is named `pr
 
 Closes the gap to MilkDrop 3.37, and follows the changes of MilkDrop 3.40. The version number is still 4.8.11.
 
+### Fixed: crashes and freezes
+
+Damaged presets and invalid sound could stop the application:
+
+- One invalid audio sample (NaN or infinity) stopped the reaction to the music for good.
+- Every loaded preset left two buffers and a vertex array on the graphics card.
+- Shaders with a name of more than 255 characters, with a damaged `#define`, or with code nested very deeply crashed.
+  Now such a shader is not used.
+- Macros using themselves or each other, or multiplying in size, never ended.
+- Shapes are limited to 1,024 instances, as in MilkDrop, and all loops in the equations of a preset together to
+  10 million iterations per frame.
+- `nan` and `inf` as a value in a preset file count as a missing value. As a random number of a `.milk2` file, they could
+  crash the 64-bit version.
+- If drawing a preset fails, the "preset switch failed" event is sent and the idle preset is shown. No exceptions leave
+  the functions for loading, drawing and textures anymore, and missing text or samples are ignored.
+- Unused textures were never removed if all of them had the same age.
+
 ### Changed and added for MilkDrop 3.40
 
 - `get_fft()` returns the square root of the value, and `get_fft_hz()` ends at 22,050 Hz. The spectrum behind it is now

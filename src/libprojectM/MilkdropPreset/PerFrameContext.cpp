@@ -1,5 +1,7 @@
 #include "PerFrameContext.hpp"
 
+#include "EquationCode.hpp"
+
 
 #ifdef MILKDROP_PRESET_DEBUG
 #include <iostream>
@@ -129,7 +131,7 @@ void PerFrameContext::EvaluateInitCode(PresetState& state)
         return;
     }
 
-    auto* initCode = projectm_eval_code_compile(perFrameCodeContext, state.perFrameInitCode.c_str());
+    auto* initCode = EquationCode::Compile(perFrameCodeContext, state.perFrameInitCode.c_str());
     if (initCode == nullptr)
     {
 #ifdef MILKDROP_PRESET_DEBUG
@@ -251,7 +253,7 @@ void PerFrameContext::CompilePerFrameCode(const std::string& perFrameCode)
         return;
     }
 
-    perFrameCodeHandle = projectm_eval_code_compile(perFrameCodeContext, perFrameCode.c_str());
+    perFrameCodeHandle = EquationCode::Compile(perFrameCodeContext, perFrameCode.c_str());
     if (perFrameCodeHandle == nullptr)
     {
 #ifdef MILKDROP_PRESET_DEBUG

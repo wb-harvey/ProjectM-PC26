@@ -232,7 +232,8 @@ void TextureManager::PurgeTextures()
     {
         if (stat.second.sizeBytes > 0 && stat.second.age > 1)
         {
-            auto sizeMultiplicator = 1.0f + static_cast<float>(stat.second.age - newest) / static_cast<float>(oldest - newest);
+            // All textures can have the same age.
+            auto sizeMultiplicator = 1.0f + static_cast<float>(stat.second.age - newest) / static_cast<float>(std::max(1U, oldest - newest));
             auto scaledSize = static_cast<uint32_t>(stat.second.sizeBytes * sizeMultiplicator);
             if (scaledSize > biggestBytes)
             {

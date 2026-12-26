@@ -129,7 +129,38 @@ private:
     bool ProcessMacroArguments(HLSLMacro* macro, std::string & sourcePreprocessed);
     HLSLMacro *ProcessMacroFromIdentifier(std::string & sourcePreprocessed, bool &addOriginalSource);
 
+    /** Reports an error if the macros expand to an unreasonable amount of code. */
+    bool CheckMacroSize(size_t size);
+
 private:
+
+    /**
+     * Counts how deep statements and expressions are nested while they are parsed. The parser, and all code working with
+     * the resulting tree, use recursion. Without a limit, a damaged shader could use up the whole stack.
+     */
+    class Nesting
+    {
+    public:
+        explicit Nesting(HLSLParser& parser);
+        ~Nesting();
+        Nesting(const Nesting&) = delete;
+        Nesting& operator=(const Nesting&) = delete;
+
+        /** Reports an error and returns true if the limit is exceeded. */
+        bool IsTooDeep();
+
+    private:
+        HLSLParser& m_parser;
+        int         m_outerHeight;
+    };
+
+    /** Adds a level to the tree of the current expression. Reports an error and returns false if it gets too high. */
+    bool AddLevel();
+
+    static const int s_maxNesting = 250;
+    static const int s_maxHeight = 500;
+    static const int s_maxMacroNesting = 100;
+    static const size_t s_maxMacroSize = 4 * 1024 * 1024;
 
     struct Variable
     {
@@ -143,6 +174,10 @@ private:
     Array<HLSLFunction*>    m_functions;
     Array<HLSLMacro*>       m_macros;
     int                     m_numGlobals;
+    int                     m_nesting = 0;             // Number of nested statements and expressions being parsed.
+    int                     m_height = 0;              // Height of the highest tree in the current expression.
+    int                     m_macroNesting = 0;        // Number of nested macro calls being processed.
+    bool                    m_macroError = false;      // Set if the macros couldn't be processed.
 
     HLSLTree*               m_tree;
     

@@ -187,6 +187,9 @@ public:
     /** Gets a human readable text description of the specified token. */
     static void GetTokenName(int token, char buffer[s_maxIdentifier]);
 
+    /** Returns true if an error was reported. No more tokens are read after that. */
+    bool HasError() const { return m_error; }
+
     /** Returns true if the next caracterer is a whitespace. */
     bool NextIsWhitespace();
 

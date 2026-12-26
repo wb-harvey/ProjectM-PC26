@@ -1,5 +1,7 @@
 #include "WaveformPerFrameContext.hpp"
 
+#include "EquationCode.hpp"
+
 #include "CustomWaveform.hpp"
 #include "PerFrameContext.hpp"
 
@@ -108,7 +110,7 @@ void WaveformPerFrameContext::EvaluateInitCode(const std::string& perFrameInitCo
         return;
     }
 
-    auto* initCode = projectm_eval_code_compile(perFrameCodeContext, perFrameInitCode.c_str());
+    auto* initCode = EquationCode::Compile(perFrameCodeContext, perFrameInitCode.c_str());
     if (initCode == nullptr)
     {
 #ifdef MILKDROP_PRESET_DEBUG
@@ -136,7 +138,7 @@ void WaveformPerFrameContext::CompilePerFrameCode(const std::string& perFrameCod
         return;
     }
 
-    perFrameCodeHandle = projectm_eval_code_compile(perFrameCodeContext, perFrameCode.c_str());
+    perFrameCodeHandle = EquationCode::Compile(perFrameCodeContext, perFrameCode.c_str());
     if (perFrameCodeHandle == nullptr)
     {
 #ifdef MILKDROP_PRESET_DEBUG

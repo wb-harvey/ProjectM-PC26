@@ -5,6 +5,7 @@ add_executable(projectM-unittest
         BeatDetectorTest.cpp
         BlendPatternTest.cpp
         DoublePresetFileTest.cpp
+        EquationCodeTest.cpp
         HLSLParserTest.cpp
         HLSLModuloTest.cpp
         MilkdropShaderCommentParsingTest.cpp

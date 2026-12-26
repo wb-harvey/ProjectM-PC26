@@ -21,6 +21,7 @@
 
 #include "MilkdropPreset.hpp"
 
+#include "EquationCode.hpp"
 #include "Factory.hpp"
 #include "MilkdropPresetExceptions.hpp"
 #include "PresetFileParser.hpp"
@@ -59,6 +60,7 @@ void MilkdropPreset::Initialize(const Renderer::RenderContext& renderContext)
 {
     assert(renderContext.textureManager);
     m_state.renderContext = renderContext;
+    EquationCode::ResetLoopLimit();
 
     // Initialize variables and code now we have a proper render state.
     CompileCodeAndRunInitExpressions();
@@ -79,6 +81,8 @@ void MilkdropPreset::Initialize(const Renderer::RenderContext& renderContext)
 
 void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audioData, const Renderer::RenderContext& renderContext)
 {
+    EquationCode::ResetLoopLimit();
+
     m_state.audioData = audioData;
     m_state.renderContext = renderContext;
 

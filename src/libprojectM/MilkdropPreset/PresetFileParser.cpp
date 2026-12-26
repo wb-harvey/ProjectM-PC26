@@ -1,6 +1,7 @@
 #include "PresetFileParser.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <functional>
 #include <regex>
@@ -197,7 +198,9 @@ auto PresetFileParser::GetFloat(const std::string& key, float defaultValue) cons
     {
         try
         {
-            return std::stof(m_presetValues.at(key));
+            // Values like "nan" or "inf" would spread through all calculations.
+            auto const value = std::stof(m_presetValues.at(key));
+            return std::isfinite(value) ? value : defaultValue;
         }
         catch (std::logic_error&)
         {

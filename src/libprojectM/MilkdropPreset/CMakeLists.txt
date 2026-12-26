@@ -65,6 +65,8 @@ add_library(MilkdropPreset OBJECT
         Factory.hpp
         Filters.cpp
         Filters.hpp
+        EquationCode.cpp
+        EquationCode.hpp
         FinalComposite.cpp
         FinalComposite.hpp
         IdlePreset.cpp
@@ -154,6 +156,7 @@ add_library(MilkdropPreset OBJECT
 target_include_directories(MilkdropPreset
         PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/.."
+        "${PROJECTM_SOURCE_DIR}/vendor/projectm-eval" # Internal types, to limit loops
         PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_BINARY_DIR}"
