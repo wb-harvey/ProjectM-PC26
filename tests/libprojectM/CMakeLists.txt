@@ -35,6 +35,7 @@ target_include_directories(projectM-unittest
         "${PROJECTM_SOURCE_DIR}/src/libprojectM"
         "${PROJECTM_SOURCE_DIR}"
         "${PROJECTM_SOURCE_DIR}/vendor/hlslparser/src"
+        $<TARGET_PROPERTY:projectM::Eval,INTERFACE_INCLUDE_DIRECTORIES>
         )
 
 target_link_libraries(projectM-unittest
