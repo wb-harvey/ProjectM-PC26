@@ -13,6 +13,18 @@ namespace Waveforms {
 auto WaveformMath::GetVertices(const PresetState& presetState,
                                const PerFrameContext& presetPerFrameContext) -> std::array<VertexList, 2>
 {
+    auto const vertices = GetUnsmoothedVertices(presetState, presetPerFrameContext);
+
+    std::array<VertexList, 2> smoothedVertices;
+    SmoothWave(vertices.at(0), smoothedVertices.at(0));
+    SmoothWave(vertices.at(1), smoothedVertices.at(1));
+
+    return smoothedVertices;
+}
+
+auto WaveformMath::GetUnsmoothedVertices(const PresetState& presetState,
+                                         const PerFrameContext& presetPerFrameContext) -> std::array<VertexList, 2>
+{
     static_assert(WaveformMaxPoints >= libprojectM::Audio::SpectrumSamples, "WaveformMaxPoints is smaller than SpectrumSamples");
     static_assert(WaveformMaxPoints >= libprojectM::Audio::WaveformSamples, "WaveformMaxPoints is smaller than WaveformSamples");
 
@@ -84,11 +96,17 @@ auto WaveformMath::GetVertices(const PresetState& presetState,
 
     GenerateVertices(presetState, presetPerFrameContext);
 
-    std::array<VertexList, 2> smoothedVertices;
-    SmoothWave(m_wave1Vertices, smoothedVertices.at(0));
-    SmoothWave(m_wave2Vertices, smoothedVertices.at(1));
+    // Some modes use larger buffers than the number of points in the wave.
+    std::array<VertexList, 2> vertices{{m_wave1Vertices, m_wave2Vertices}};
+    for (auto& wave : vertices)
+    {
+        if (!wave.empty())
+        {
+            wave.resize(m_samples);
+        }
+    }
 
-    return smoothedVertices;
+    return vertices;
 }
 
 auto WaveformMath::IsLoop() -> bool
@@ -118,18 +136,19 @@ void WaveformMath::SmoothWave(const VertexList& inputVertices, VertexList& outpu
     size_t indexBelow = 0;
     size_t indexAbove2 = 1;
 
-    if (inputVertices.empty())
+    size_t const samples = inputVertices.size();
+    if (samples == 0)
     {
         outputVertices.clear();
         return;
     }
 
-    outputVertices.resize(static_cast<size_t>(m_samples) * 2 - 1);
+    outputVertices.resize(samples * 2 - 1);
 
-    for (size_t inputIndex = 0; inputIndex < static_cast<size_t>(m_samples) - 1; inputIndex++)
+    for (size_t inputIndex = 0; inputIndex < samples - 1; inputIndex++)
     {
         size_t const indexAbove = indexAbove2;
-        indexAbove2 = std::min(static_cast<size_t>(m_samples) - 1, inputIndex + 2);
+        indexAbove2 = std::min(samples - 1, inputIndex + 2);
         outputVertices[outputIndex] = inputVertices[inputIndex];
         outputVertices[outputIndex + 1].x = (c1 * inputVertices[indexBelow].x + c2 * inputVertices[inputIndex].x + c3 * inputVertices[indexAbove].x + c4 * inputVertices[indexAbove2].x) * inverseSum;
         outputVertices[outputIndex + 1].y = (c1 * inputVertices[indexBelow].y + c2 * inputVertices[inputIndex].y + c3 * inputVertices[indexAbove].y + c4 * inputVertices[indexAbove2].y) * inverseSum;
@@ -137,7 +156,7 @@ void WaveformMath::SmoothWave(const VertexList& inputVertices, VertexList& outpu
         outputIndex += 2;
     }
 
-    outputVertices.at(outputIndex) = inputVertices.at(m_samples - 1);
+    outputVertices.at(outputIndex) = inputVertices.at(samples - 1);
 }
 
 } // namespace Waveforms

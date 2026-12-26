@@ -73,6 +73,7 @@ void MilkdropPreset::Initialize(const Renderer::RenderContext& renderContext)
 
     m_perPixelMesh.CompileWarpShader(m_state);
     m_finalComposite.CompileCompositeShader(m_state);
+    m_sprite.LoadImage(m_state);
 }
 
 void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audioData, const Renderer::RenderContext& renderContext)
@@ -88,6 +89,7 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
     }
 
     m_state.UpdatePixelAlignedProjections();
+    m_state.spectrumTexture.Update(audioData, m_state.fftAttack, m_state.fftDecay);
 
     m_state.mainTexture = m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0);
 
@@ -120,15 +122,19 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
     // Remove the u/v texture from the framebuffer.
     m_framebuffer.RemoveColorAttachment(m_currentFrameBuffer, 1);
 
+    m_sprite.DrawLayer(m_state, Sprite::Layer::AboveWarp);
+
     // Draw audio-data-related stuff
     for (auto& shape : m_customShapes)
     {
         shape->Draw();
     }
+    m_sprite.DrawLayer(m_state, Sprite::Layer::AboveShapes);
     for (auto& wave : m_customWaveforms)
     {
         wave->Draw(m_perFrameContext);
     }
+    m_sprite.DrawLayer(m_state, Sprite::Layer::AboveWaves);
     m_waveform.Draw(m_perFrameContext);
 
     // Done in DrawSprites() in Milkdrop
@@ -137,6 +143,7 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
         m_darkenCenter.Draw();
     }
     m_border.Draw(m_perFrameContext);
+    m_sprite.DrawLayer(m_state, Sprite::Layer::AboveBorders);
 
     // Update blur textures from the finished image of this frame, including shapes, waveforms and borders.
     // MilkDrop 3.37 does the same. Presets feeding back the blur (e.g. reaction-diffusion) depend on it.
@@ -158,12 +165,21 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
 
     m_finalComposite.Draw(m_state, m_perFrameContext);
 
-    // ToDo: Draw user sprites (can have evaluated code)
-
     if (!m_finalComposite.HasCompositeShader())
     {
         // Flip texture again in "previous" framebuffer as old-school effects are still upside down.
         m_flipTexture.Draw(m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), m_framebuffer, m_previousFrameBuffer, true, false);
+    }
+
+    if (m_sprite.IsOnTop())
+    {
+        if (m_sprite.BurnsIn())
+        {
+            m_framebuffer.BindDraw(m_currentFrameBuffer);
+            m_sprite.Draw(m_state);
+        }
+        m_framebuffer.BindDraw(m_previousFrameBuffer);
+        m_sprite.Draw(m_state);
     }
 
     // Swap framebuffer IDs for the next frame.
@@ -252,24 +268,34 @@ void MilkdropPreset::InitializePreset(PresetFileParser& parsedFile)
     // Load global init variables into the state
     m_state.Initialize(parsedFile);
 
+    m_sprite.Initialize(parsedFile);
+
     // Register code context variables
     m_perFrameContext.RegisterBuiltinVariables();
     m_perPixelContext.RegisterBuiltinVariables();
 
-    // Custom waveforms:
+    // Custom waveforms. Even a disabled one can set shared variables in its init code. All others are left out.
     for (int i = 0; i < CustomWaveformCount; i++)
     {
+        if (parsedFile.GetInt("wavecode_" + std::to_string(i) + "_enabled", 0) == 0 && m_state.customWaveInitCode[i].empty())
+        {
+            continue;
+        }
         auto wave = std::make_unique<CustomWaveform>(m_state);
         wave->Initialize(parsedFile, i);
-        m_customWaveforms[i] = std::move(wave);
+        m_customWaveforms.push_back(std::move(wave));
     }
 
     // Custom shapes:
     for (int i = 0; i < CustomShapeCount; i++)
     {
+        if (!parsedFile.GetBool("shapecode_" + std::to_string(i) + "_enabled", false) && m_state.customShapeInitCode[i].empty())
+        {
+            continue;
+        }
         auto shape = std::make_unique<CustomShape>(m_state);
         shape->Initialize(parsedFile, i);
-        m_customShapes[i] = std::move(shape);
+        m_customShapes.push_back(std::move(shape));
     }
 
     // Preload shaders
@@ -286,15 +312,13 @@ void MilkdropPreset::CompileCodeAndRunInitExpressions()
     // Per-vertex code
     m_perPixelContext.CompilePerPixelCode(m_state.perPixelCode);
 
-    for (int i = 0; i < CustomWaveformCount; i++)
+    for (auto& wave : m_customWaveforms)
     {
-        auto& wave = m_customWaveforms[i];
         wave->CompileCodeAndRunInitExpressions(m_perFrameContext);
     }
 
-    for (int i = 0; i < CustomShapeCount; i++)
+    for (auto& shape : m_customShapes)
     {
-        auto& shape = m_customShapes[i];
         shape->CompileCodeAndRunInitExpressions();
     }
 }

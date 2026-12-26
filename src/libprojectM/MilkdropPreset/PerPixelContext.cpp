@@ -68,6 +68,10 @@ void PerPixelContext::RegisterBuiltinVariables()
     REG_VAR(pixelsy);
     REG_VAR(aspectx);
     REG_VAR(aspecty);
+    REG_VAR(pm_mouse_x);
+    REG_VAR(pm_mouse_y);
+    REG_VAR(pm_mouse_z);
+    REG_VAR(pm_mouse_w);
 }
 
 void PerPixelContext::LoadStateReadOnlyVariables(PresetState& state, PerFrameContext& perFrameState)
@@ -88,6 +92,10 @@ void PerPixelContext::LoadStateReadOnlyVariables(PresetState& state, PerFrameCon
     *pixelsy = static_cast<PRJM_EVAL_F>(state.renderContext.viewportSizeY);
     *aspectx = static_cast<PRJM_EVAL_F>(state.renderContext.aspectX);
     *aspecty = static_cast<PRJM_EVAL_F>(state.renderContext.aspectY);
+    *pm_mouse_x = static_cast<PRJM_EVAL_F>(state.renderContext.mouseX);
+    *pm_mouse_y = static_cast<PRJM_EVAL_F>(state.renderContext.mouseY);
+    *pm_mouse_z = state.renderContext.mouseDown ? 1.0 : 0.0;
+    *pm_mouse_w = state.renderContext.mouseReleased ? 1.0 : 0.0;
 }
 
 void PerPixelContext::LoadPerFrameQVariables(PresetState& state, PerFrameContext& perFrameState)

@@ -703,6 +703,17 @@ TEST(projectMPlaylistPlaylist, AddPathWithFilter)
 }
 
 
+TEST(projectMPlaylistPlaylist, AddPathWithDoublePresets)
+{
+    Playlist playlist;
+
+    EXPECT_EQ(playlist.AddPath(PROJECTM_PLAYLIST_TEST_DATA_DIR "/presets-milk2", 0, false, false), 1);
+    EXPECT_EQ(playlist.AddPath(PROJECTM_PLAYLIST_TEST_DATA_DIR "/presets-milk2", 0, true, true), 1);
+
+    ASSERT_EQ(playlist.Size(), 2);
+}
+
+
 TEST(projectMPlaylistPlaylist, ApplyFilter)
 {
     Playlist playlist;

@@ -9,6 +9,7 @@
 #include <SOIL2/SOIL2.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <random>
 #include <vector>
@@ -60,6 +61,97 @@ auto TextureManager::GetSampler(const std::string& fullName) -> std::shared_ptr<
     ExtractTextureSettings(fullName, wrapMode, filterMode, unqualifiedName);
 
     return m_samplers.at({wrapMode, filterMode});
+}
+
+auto TextureManager::LoadSpriteImage(const std::string& fileName, uint32_t colorKey) -> std::shared_ptr<Texture>
+{
+    auto const normalize = [](const std::string& path) {
+        auto result = Utils::ToLower(path);
+        std::replace(result.begin(), result.end(), '\\', '/');
+        return result;
+    };
+    auto const nameOnly = [](const std::string& path) {
+        return path.substr(path.find_last_of('/') + 1);
+    };
+
+    ScanTextures();
+
+    auto const wantedPath = normalize(fileName);
+    auto const wantedName = nameOnly(wantedPath);
+    auto const wantedBaseName = wantedName.substr(0, wantedName.find_last_of('.'));
+
+    const ScannedFile* bestFile{nullptr};
+    int bestMatch{0};
+    for (const auto& file : m_scannedTextureFiles)
+    {
+        if (file.lowerCaseBaseName != wantedBaseName)
+        {
+            continue;
+        }
+
+        auto const path = normalize(file.filePath);
+        int match{1};
+        if (nameOnly(path) == wantedName)
+        {
+            match = 2;
+            if (path.length() > wantedPath.length() &&
+                path.compare(path.length() - wantedPath.length() - 1, std::string::npos, "/" + wantedPath) == 0)
+            {
+                match = 3;
+            }
+        }
+
+        if (match > bestMatch)
+        {
+            bestMatch = match;
+            bestFile = &file;
+        }
+    }
+
+    if (bestFile == nullptr)
+    {
+#ifdef DEBUG
+        std::cerr << "Failed to find sprite " << fileName << std::endl;
+#endif
+        return {};
+    }
+
+    int width{};
+    int height{};
+    int channels{};
+    auto* pixels = SOIL_load_image(bestFile->filePath.c_str(), &width, &height, &channels, SOIL_LOAD_RGBA);
+    if (pixels == nullptr)
+    {
+        return {};
+    }
+
+    std::array<unsigned char, 3> const key{{static_cast<unsigned char>(colorKey >> 16U),
+                                            static_cast<unsigned char>(colorKey >> 8U),
+                                            static_cast<unsigned char>(colorKey)}};
+    auto const pixelCount = static_cast<size_t>(width) * height;
+    for (size_t pixel = 0; pixel < pixelCount; pixel++)
+    {
+        auto* const color = pixels + pixel * 4;
+        if (color[3] == 255 && std::equal(key.begin(), key.end(), color))
+        {
+            std::fill_n(color, 4, static_cast<unsigned char>(0));
+        }
+    }
+
+    GLuint textureId{};
+    glGenTextures(1, &textureId);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, textureId);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    SOIL_free_image_data(pixels);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    return std::make_shared<Texture>(fileName, textureId, GL_TEXTURE_2D, width, height, false);
 }
 
 void TextureManager::Preload()

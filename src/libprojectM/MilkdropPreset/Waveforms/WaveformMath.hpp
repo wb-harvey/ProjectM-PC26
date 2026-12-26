@@ -40,6 +40,26 @@ public:
      */
     virtual auto IsLoop() -> bool;
 
+    /**
+     * @brief Calculates the vertices like GetVertices(), but without smoothing the lines.
+     * @param presetState The preset state container.
+     * @param presetPerFrameContext The per-frame context variables.
+     * @return A set of two vertex buffers, one of them can be empty.
+     */
+    auto GetUnsmoothedVertices(const PresetState& presetState,
+                               const PerFrameContext& presetPerFrameContext)
+        -> std::array<VertexList, 2>;
+
+    /**
+     * @brief Does a better-than-linear smooth on a wave.
+     *
+     * Roughly doubles the number of points.
+     *
+     * @param inputVertices Vector of vertices to be smoothed.
+     * @param outputVertices Reference to a buffer that will receive the smoothed data. Will be resized to 2 * vertexCount - 1 vertices.
+     */
+    static void SmoothWave(const VertexList& inputVertices, VertexList& outputVertices);
+
 protected:
     /**
      * @brief Indicates whether the waveform uses spectrum or normal oscilloscope data.
@@ -61,16 +81,6 @@ protected:
      */
     virtual void GenerateVertices(const PresetState& presetState,
                                   const PerFrameContext& presetPerFrameContext) = 0;
-
-    /**
-     * @brief Does a better-than-linear smooth on a wave.
-     *
-     * Roughly doubles the number of points.
-     *
-     * @param inputVertices Vector of vertices to be smoothed.
-     * @param outputVertices Reference to a buffer that will receive the smoothed data. Will be resized to 2 * vertexCount vertices.
-     */
-    void SmoothWave(const VertexList& inputVertices, VertexList& outputVertices);
 
     WaveformMode m_mode{WaveformMode::Line};
 

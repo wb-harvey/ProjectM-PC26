@@ -3,6 +3,7 @@
 #include <Renderer/RenderItem.hpp>
 #include <Renderer/Shader.hpp>
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -56,6 +57,50 @@ public:
               const PerFrameContext& perFrameContext,
               PerPixelContext& perPixelContext);
 
+    /**
+     * @brief A mesh point with the final texture coordinates. Used in double presets.
+     */
+    struct BlendVertex {
+        float u{};     //!< Texture X coordinate.
+        float v{};     //!< Texture Y coordinate.
+        float alpha{}; //!< Opacity.
+    };
+
+    using BlendVertexList = std::vector<BlendVertex>;
+
+    /**
+     * @brief Runs the per-pixel code and calculates the texture coordinates without drawing anything.
+     *
+     * This does the same as the vertex shader does in Draw().
+     *
+     * @param presetState The preset state to retrieve the configuration values from.
+     * @param perFrameContext The per-frame context to retrieve the initial vars from.
+     * @param perPixelContext The per-pixel code context to use.
+     * @return The mesh points, line by line from the top left. The opacity is always 1. Empty if there's nothing to draw.
+     */
+    auto CalculateTextureCoordinates(const PresetState& presetState,
+                                     const PerFrameContext& perFrameContext,
+                                     PerPixelContext& perPixelContext) -> BlendVertexList;
+
+    /**
+     * @brief Draws the mesh with the given texture coordinates and the preset's warp shader.
+     * @param presetState The preset state to retrieve the configuration values from.
+     * @param perFrameContext The per-frame context used by the shader.
+     * @param vertices The mesh points, must have the size returned by CalculateTextureCoordinates().
+     * @param decay The decay value.
+     * @param wrap true to repeat the image outside of its borders.
+     * @param blend true to blend the image with the current framebuffer contents, false to replace them.
+     */
+    void DrawBlended(const PresetState& presetState,
+                     const PerFrameContext& perFrameContext,
+                     const BlendVertexList& vertices,
+                     float decay, bool wrap, bool blend);
+
+    /**
+     * @brief Returns if the preset has a working warp shader.
+     * @return true if a warp shader is used, false if the image is only moved.
+     */
+    auto HasWarpShader() const -> bool;
 
 private:
     /**
@@ -80,6 +125,8 @@ private:
 
         float stretchX{};
         float stretchY{};
+
+        BlendVertex blend; //!< Only used by DrawBlended().
     };
 
     using VertexList = std::vector<MeshVertex>;
@@ -109,7 +156,9 @@ private:
      * @brief Draws the warp mesh with or without a warp shader.
      * If the preset doesn't use a warp shader, a default textured shader is used.
      */
-    void WarpedBlit(const PresetState& presetState, const PerFrameContext& perFrameContext);
+    void WarpedBlit(const PresetState& presetState, const PerFrameContext& perFrameContext, float decay, bool wrap, bool useBlendVertices);
+
+    static auto WarpFactors(float warpTime) -> std::array<float, 4>;
 
     int m_gridSizeX{}; //!< Warp mesh X resolution.
     int m_gridSizeY{}; //!< Warp mesh Y resolution.

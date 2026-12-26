@@ -73,6 +73,7 @@ private:
     bool ParseFieldDeclaration(HLSLStructField*& field);
     //bool ParseBufferFieldDeclaration(HLSLBufferField*& field);
     bool ParseExpression(HLSLExpression*& expression);
+    bool ParseExpressionSequence(HLSLExpression*& expression);
     bool ParseBinaryExpression(int priority, HLSLExpression*& expression);
     bool ParseBinaryOperators(int priority, HLSLExpression*& expression);
     bool ParseTerminalExpression(HLSLExpression*& expression);
@@ -92,6 +93,7 @@ private:
     bool ParsePipeline(HLSLStatement*& pipeline);
     bool ParseStage(HLSLStatement*& stage);
     bool ParsePreprocessorDefine();
+    bool ProcessConditionals(const std::string& source, std::string& result);
 
     bool ParseAttributeList(HLSLAttribute*& attribute);
     bool ParseAttributeBlock(HLSLAttribute*& attribute);

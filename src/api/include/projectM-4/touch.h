@@ -73,6 +73,20 @@ PROJECTM_EXPORT void projectm_touch_destroy(projectm_handle instance, float x, f
  */
 PROJECTM_EXPORT void projectm_touch_destroy_all(projectm_handle instance);
 
+/**
+ * @brief Sets the mouse position and button state, which some MilkDrop 3 presets use.
+ *
+ * Call this function whenever the mouse is moved or the left button is pressed or released. Presets see the values
+ * in the next rendered frame. Without any call, presets are drawn as if the mouse is outside of the window.
+ *
+ * @param instance The projectM instance handle.
+ * @param x The horizontal position from 0.0 (left) to 1.0 (right).
+ * @param y The vertical position from 0.0 (top) to 1.0 (bottom).
+ *          If any of both coordinates is outside of this range, the mouse is outside of the window.
+ * @param left_button_down true while the left mouse button is down.
+ */
+PROJECTM_EXPORT void projectm_set_mouse_state(projectm_handle instance, float x, float y, bool left_button_down);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

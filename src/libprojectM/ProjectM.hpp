@@ -163,6 +163,14 @@ public:
 
     void TouchDestroyAll();
 
+    /**
+     * @brief Sets the mouse state for presets using it.
+     * @param x The horizontal position, 0 (left) to 1 (right).
+     * @param y The vertical position, 0 (top) to 1 (bottom).
+     * @param leftButtonDown true while the left mouse button is down.
+     */
+    void SetMouseState(float x, float y, bool leftButtonDown);
+
     /// Turn on or off a lock that prevents projectM from switching to another preset
     void SetPresetLocked(bool locked);
 
@@ -213,6 +221,11 @@ private:
     std::unique_ptr<Renderer::TextureManager> m_textureManager;                   //!< The texture manager.
     std::unique_ptr<Renderer::TransitionShaderManager> m_transitionShaderManager; //!< The transition shader manager.
     std::unique_ptr<Renderer::CopyTexture> m_textureCopier;                       //!< Class that copies textures 1:1 to another texture or framebuffer.
+    float m_mouseX{-1.0f};       //!< Horizontal mouse position from the left, -1 if outside.
+    float m_mouseY{-1.0f};       //!< Vertical mouse position from the bottom, -1 if outside.
+    bool m_mouseDown{false};     //!< true while the left mouse button is down.
+    bool m_mouseReleased{false}; //!< true from releasing the left mouse button until the next frame is drawn.
+
     std::unique_ptr<Preset> m_activePreset;                                       //!< Currently loaded preset.
     std::unique_ptr<Preset> m_transitioningPreset;                                //!< Destination preset when smooth preset switching.
     std::unique_ptr<Renderer::PresetTransition> m_transition;                     //!< Transition effect used for blending.

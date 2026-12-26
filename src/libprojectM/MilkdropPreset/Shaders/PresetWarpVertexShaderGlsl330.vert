@@ -19,6 +19,7 @@ layout(location = 2) in vec4 transforms;
 layout(location = 3) in vec2 warp_center;
 layout(location = 4) in vec2 warp_distance;
 layout(location = 5) in vec2 stretch;
+layout(location = 6) in vec3 blend_vertex; // Final u, v and alpha, only used in double presets
 
 uniform mat4 vertex_transformation;
 uniform vec4 aspect;
@@ -27,6 +28,7 @@ uniform float warpScaleInverse;
 uniform vec4 warpFactors;
 uniform float decay;
 uniform vec2 halfPixel; // Half the size of a pixel in texture coordinates
+uniform int useBlendVertices;
 
 out vec4 frag_COLOR;
 out vec4 frag_TEXCOORD0;
@@ -79,7 +81,15 @@ void main() {
     u += halfPixel.x;
     v += halfPixel.y;
 
-    frag_COLOR = vec4(decay, decay, decay, 1.0);
+    float alpha = 1.0;
+    if (useBlendVertices != 0)
+    {
+        u = blend_vertex.x;
+        v = blend_vertex.y;
+        alpha = blend_vertex.z;
+    }
+
+    frag_COLOR = vec4(decay, decay, decay, alpha);
     frag_TEXCOORD0.xy = vec2(u, v);
     frag_TEXCOORD0.zw = uv_original;
     frag_TEXCOORD1 = rad_ang;

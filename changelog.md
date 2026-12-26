@@ -6,6 +6,40 @@ Changes in ProjectM-PC26 compared with libprojectM 4.1.8. For the reasons behind
 The fork has its own version numbers since 4.8.11. The number stays in the 4.x range, because the
 programming interface is that of libprojectM 4 and the library file is named `projectM-4.dll`.
 
+## After 4.8.11
+
+Closes the gap to MilkDrop 3.37. The version number is still 4.8.11.
+
+### Added: double presets
+
+- `.milk2` files are read, from a file or from memory. Both presets run and are drawn into one picture.
+- All 30 blend patterns, with their direction, progress and random values.
+- Sprites, with all blend modes, layers and `burn`.
+- The playlist library also adds `.milk2` files when it scans a folder.
+
+### Added: MilkDrop 3 features in presets
+
+- The variables `q33` to `q64`, in equations and shaders.
+- 16 custom waves and 16 custom shapes. A shape can have up to 500 sides.
+- The triangle waveform, `nWaveMode=16`.
+- `get_fft()` and `get_fft_hz()` in shaders, and the settings `FFTAttack` and `FFTDecay`.
+- `mouse.x`, `mouse.y`, `mouse.z` and `mouse.w` in equations and shaders, also `mouse_pos` in shaders. The new function
+  `projectm_set_mouse_state()` passes the mouse to the library.
+- `.jfif` and `.gif` textures.
+
+### Fixed: shaders that did not compile
+
+- A local variable can have the name of a built-in one and use it in its own initial value:
+  `float aspect = aspect.x / aspect.y;`
+- Samplers without the `sampler_` prefix.
+- `for` loops with an empty part, or with several expressions separated by commas.
+- `sincos()` with vectors.
+- `#if` with expressions, `#ifdef`, `#ifndef`, `#elif`, `#undef`, and spaces after the `#`.
+
+### Changed
+
+- Custom waves and shapes that a preset does not use are no longer created, so 16 of each do not slow down loading.
+
 ## 4.8.11 (2026-12-25)
 
 The first version with its own number. `projectm_get_version_string()` returns `4.8.11`.

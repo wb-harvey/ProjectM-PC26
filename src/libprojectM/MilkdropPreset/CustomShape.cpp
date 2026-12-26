@@ -15,7 +15,7 @@ CustomShape::CustomShape(PresetState& presetState)
     , m_perFrameContext(presetState.globalMemory, &presetState.globalRegisters)
 {
     std::vector<TexturedPoint> vertexData;
-    vertexData.resize(102);
+    vertexData.resize(CustomShapeMaxSides + 2);
 
     glGenVertexArrays(1, &m_vaoIdTextured);
     glGenBuffers(1, &m_vboIdTextured);
@@ -67,9 +67,9 @@ void CustomShape::InitVertexAttrib()
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr); // points
     glDisableVertexAttribArray(1);
 
-    // Outline: up to 100 lines with two points each, drawn up to four times.
+    // Outline: up to 500 lines with two points each, drawn up to four times.
     std::vector<Point> vertexData;
-    vertexData.resize(100 * 2 * 4);
+    vertexData.resize(CustomShapeMaxSides * 2 * 4);
     glBufferData(GL_ARRAY_BUFFER, sizeof(Point) * vertexData.size(), vertexData.data(), GL_STREAM_DRAW);
 }
 
@@ -120,7 +120,7 @@ void CustomShape::CompileCodeAndRunInitExpressions()
     m_perFrameContext.CompilePerFrameCode(m_presetState.customShapePerFrameCode[m_index], *this);
 }
 
-void CustomShape::Draw()
+void CustomShape::Draw(float opacity)
 {
     static constexpr float pi = 3.141592653589793f;
 
@@ -141,9 +141,9 @@ void CustomShape::Draw()
         {
             sides = 3;
         }
-        if (sides > 100)
+        if (sides > CustomShapeMaxSides)
         {
-            sides = 100;
+            sides = CustomShapeMaxSides;
         }
 
         // Additive Drawing or Overwrite
@@ -166,12 +166,12 @@ void CustomShape::Draw()
         vertexData[0].r = Renderer::color_modulo(*m_perFrameContext.r);
         vertexData[0].g = Renderer::color_modulo(*m_perFrameContext.g);
         vertexData[0].b = Renderer::color_modulo(*m_perFrameContext.b);
-        vertexData[0].a = Renderer::color_modulo(*m_perFrameContext.a);
+        vertexData[0].a = Renderer::color_modulo(*m_perFrameContext.a * opacity);
 
         vertexData[1].r = Renderer::color_modulo(*m_perFrameContext.r2);
         vertexData[1].g = Renderer::color_modulo(*m_perFrameContext.g2);
         vertexData[1].b = Renderer::color_modulo(*m_perFrameContext.b2);
-        vertexData[1].a = Renderer::color_modulo(*m_perFrameContext.a2);
+        vertexData[1].a = Renderer::color_modulo(*m_perFrameContext.a2 * opacity);
 
         for (int i = 1; i < sides + 1; i++)
         {
@@ -276,7 +276,7 @@ void CustomShape::Draw()
                              Renderer::color_modulo(*m_perFrameContext.border_r),
                              Renderer::color_modulo(*m_perFrameContext.border_g),
                              Renderer::color_modulo(*m_perFrameContext.border_b),
-                             Renderer::color_modulo(*m_perFrameContext.border_a));
+                             Renderer::color_modulo(*m_perFrameContext.border_a * opacity));
             glLineWidth(1);
 #ifndef USE_GLES
             glEnable(GL_LINE_SMOOTH);

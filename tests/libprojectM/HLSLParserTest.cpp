@@ -194,3 +194,40 @@ TEST(HLSLParser, AssignedUniformKeepsOtherComponents)
     EXPECT_TRUE(Contains(result, "return (newq).y;"));
     EXPECT_FALSE(Contains(result, "(q).y"));
 }
+
+TEST(HLSLParser, LocalVariableUsesTheOneItReplaces)
+{
+    // MilkDrop defines "aspect" as a macro. In the initial value, the name still means the outer variable.
+    auto const result = Translate("float4 _c0;\n#define aspect _c0\n",
+                                  "float aspect = aspect.x / aspect.y;\nc = float4(aspect, 0, 0, 1);");
+    EXPECT_FALSE(Contains(result, "error"));
+}
+
+TEST(HLSLParser, ForLoopParts)
+{
+    EXPECT_FALSE(Contains(Translate("", "float s;\nfor (s = 0.1; s < 1.0; ) s += s;\nc = s;"), "error"));
+    EXPECT_FALSE(Contains(Translate("", "for (;;) break;\nc = 1;"), "error"));
+
+    auto const result = Translate("", "int i; float a, b = 0;\nfor (i = 0, a = 1; i < 4; i++, a += b = 2.0) c = a;\nc = a;");
+    EXPECT_FALSE(Contains(result, "error"));
+    EXPECT_TRUE(Contains(result, "(i++)"));
+    EXPECT_TRUE(Contains(result, "b = "));
+}
+
+TEST(HLSLParser, VectorSincos)
+{
+    EXPECT_TRUE(Contains(Translate("", "float3 s, k;\nsincos(uv.xyx, s, k);\nc = float4(s, k.x);"), ", s, k)"));
+}
+
+TEST(HLSLParser, PreprocessorConditions)
+{
+    std::string const body = "\nc = VALUE;";
+    EXPECT_FALSE(Contains(Translate("# define VALUE 1.0 // comment\n", body), "error"));
+    EXPECT_TRUE(Contains(Translate("#define A 2\n#if A > 1 && defined(A)\n#define VALUE 7.0\n#else\n#define VALUE 8.0\n#endif\n", body), "7"));
+    EXPECT_TRUE(Contains(Translate("#ifdef A\n#define VALUE 7.0\n#else\n#define VALUE 8.0\n#endif\n", body), "8"));
+    EXPECT_TRUE(Contains(Translate("#define A 2\n#if A == 1\n#define VALUE 6.0\n#elif A == 2\n#define VALUE 7.0\n#else\n#define VALUE 8.0\n#endif\n", body), "7"));
+    EXPECT_TRUE(Contains(Translate("#ifndef A\n#define VALUE 7.0\n#endif\n", body), "7"));
+
+    // Not closed.
+    EXPECT_TRUE(Contains(Translate("#if 1\n#define VALUE 7.0\n", body), "error"));
+}

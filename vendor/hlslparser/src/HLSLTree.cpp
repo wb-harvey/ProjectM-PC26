@@ -327,6 +327,7 @@ bool HLSLTree::GetExpressionValue(HLSLExpression * expression, int & value)
             case HLSLBinaryOp_SubAssign:
             case HLSLBinaryOp_MulAssign:
             case HLSLBinaryOp_DivAssign:
+            case HLSLBinaryOp_Comma:
                 // IC: These are not valid on non-constant expressions and should fail earlier when querying expression value.
                 return false;
         }
@@ -1076,6 +1077,9 @@ void HLSLTreeVisitor::VisitForStatement(HLSLForStatement * node)
 {
     if (node->initialization) {
         VisitDeclaration(node->initialization);
+    }
+    if (node->initializationWithoutType) {
+        VisitExpression(node->initializationWithoutType);
     }
     if (node->condition) {
         VisitExpression(node->condition);

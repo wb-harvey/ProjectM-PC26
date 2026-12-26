@@ -71,7 +71,7 @@ public:
      * @param defaultValue The default value to return if key is not found.
      * @return The converted value or the default value.
      */
-    [[nodiscard]] auto GetInt(const std::string& key, int defaultValue) -> int;
+    [[nodiscard]] auto GetInt(const std::string& key, int defaultValue) const -> int;
 
     /**
      * @brief Returns the given key value as a floating-point value.
@@ -84,7 +84,7 @@ public:
      * @param defaultValue The default value to return if key is not found.
      * @return The converted value or the default value.
      */
-    [[nodiscard]] auto GetFloat(const std::string& key, float defaultValue) -> float;
+    [[nodiscard]] auto GetFloat(const std::string& key, float defaultValue) const -> float;
 
     /**
      * @brief Returns the given key value as a boolean.
@@ -97,7 +97,7 @@ public:
      * @param defaultValue The default value to return if key is not found.
      * @return True if the value is non-zero, false otherwise.
      */
-    [[nodiscard]] auto GetBool(const std::string& key, bool defaultValue) -> bool;
+    [[nodiscard]] auto GetBool(const std::string& key, bool defaultValue) const -> bool;
 
     /**
      * @brief Returns the given key value as a string.
@@ -108,7 +108,7 @@ public:
      * @param defaultValue The default value to return if key is not found.
      * @return the string content of the key, or the default value.
      */
-    [[nodiscard]] auto GetString(const std::string& key, const std::string& defaultValue) -> std::string;
+    [[nodiscard]] auto GetString(const std::string& key, const std::string& defaultValue) const -> std::string;
 
     /**
      * @brief Returns a reference to the internal value map.

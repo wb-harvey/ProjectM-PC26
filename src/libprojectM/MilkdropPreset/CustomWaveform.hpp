@@ -44,7 +44,7 @@ public:
      * @brief Renders the waveform.
      * @param presetPerFrameContext The per-frame context to retrieve the init Q vars from.
      */
-    void Draw(const PerFrameContext& presetPerFrameContext);
+    void Draw(const PerFrameContext& presetPerFrameContext, float opacity = 1.0f);
 
 private:
     /**

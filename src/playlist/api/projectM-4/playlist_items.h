@@ -78,7 +78,7 @@ PROJECTM_PLAYLIST_EXPORT char* projectm_playlist_item(projectm_playlist_handle i
 /**
  * @brief Appends presets from the given path to the end of the current playlist.
  *
- * This method will scan the given path for files with a ".milk" extension and add these to the
+ * This method will scan the given path for files with a ".milk" or ".milk2" extension and add these to the
  * playlist.
  *
  * Symbolic links are not followed.
@@ -98,7 +98,7 @@ PROJECTM_PLAYLIST_EXPORT uint32_t projectm_playlist_add_path(projectm_playlist_h
 /**
  * @brief Inserts presets from the given path to the end of the current playlist.
  *
- * This method will scan the given path for files with a ".milk" extension and add these to the
+ * This method will scan the given path for files with a ".milk" or ".milk2" extension and add these to the
  * playlist.
  *
  * Symbolic links are not followed.

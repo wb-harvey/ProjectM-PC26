@@ -253,6 +253,7 @@ enum HLSLBinaryOp
     HLSLBinaryOp_SubAssign,
     HLSLBinaryOp_MulAssign,
     HLSLBinaryOp_DivAssign,
+    HLSLBinaryOp_Comma,
 };
 
 inline bool IsCompareOp( HLSLBinaryOp op )
@@ -643,6 +644,7 @@ struct HLSLForStatement : public HLSLStatement
     HLSLForStatement()
     {
         initialization = NULL;
+        initializationWithoutType = NULL;
         condition = NULL;
         increment = NULL;
         statement = NULL;

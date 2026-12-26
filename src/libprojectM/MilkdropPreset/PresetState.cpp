@@ -72,6 +72,8 @@ void PresetState::Initialize(PresetFileParser& parsedFile)
     blur2Max = parsedFile.GetFloat("b2x", blur2Max);
     blur3Max = parsedFile.GetFloat("b3x", blur3Max);
     blur1EdgeDarken = parsedFile.GetFloat("b1ed", blur1EdgeDarken);
+    fftAttack = parsedFile.GetFloat("FFTAttack", fftAttack);
+    fftDecay = parsedFile.GetFloat("FFTDecay", fftDecay);
 
     // Wave:
     waveMode = parsedFile.GetInt("nWaveMode", waveMode);

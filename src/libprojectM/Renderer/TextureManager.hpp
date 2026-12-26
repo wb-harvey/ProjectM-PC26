@@ -53,6 +53,21 @@ public:
     auto GetSampler(const std::string& fullName) -> std::shared_ptr<class Sampler>;
 
     /**
+     * @brief Loads the image of a sprite.
+     *
+     * In contrast to other textures, colors aren't multiplied with the transparency, and one color can be made
+     * transparent. The texture belongs to the caller.
+     *
+     * The image is searched in the texture paths. If there are several images with the same base name, the one with
+     * the same path and extension is used.
+     *
+     * @param fileName The file name, which can include a folder name.
+     * @param colorKey The color to make transparent, as 0xRRGGBB.
+     * @return The texture, or nullptr if the image wasn't found or couldn't be loaded.
+     */
+    auto LoadSpriteImage(const std::string& fileName, uint32_t colorKey) -> std::shared_ptr<Texture>;
+
+    /**
      * @brief Purges unused textures and increments the age counter of all stored textures.
      * Also resets the scanned texture list. Must be called exactly once per preset load.
      */
@@ -100,7 +115,7 @@ private:
     std::map<std::pair<GLint, GLint>, std::shared_ptr<Sampler>> m_samplers; //!< The four sampler objects for each combination of wrap and filter modes.
     std::map<std::string, UsageStats> m_textureStats;                       //!< Map with texture stats for user-loaded files.
     std::vector<std::string> m_randomTextures;
-    std::vector<std::string> m_extensions{".jpg", ".jpeg", ".dds", ".png", ".tga", ".bmp", ".dib"};
+    std::vector<std::string> m_extensions{".jpg", ".jpeg", ".dds", ".png", ".tga", ".bmp", ".dib", ".jfif", ".gif"};
 };
 
 } // namespace Renderer

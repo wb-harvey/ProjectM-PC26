@@ -845,6 +845,7 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
 			case HLSLBinaryOp_SubAssign:    op = " -= "; dstType2 = &binaryExpression->expressionType; break;
 			case HLSLBinaryOp_MulAssign:    op = " *= "; dstType2 = &binaryExpression->expressionType; break;
 			case HLSLBinaryOp_DivAssign:    op = " /= "; dstType2 = &binaryExpression->expressionType; break;
+			case HLSLBinaryOp_Comma:        op = ", "; break;
 			case HLSLBinaryOp_And:          op = " && "; dstType1 = dstType2 = &binaryExpression->expressionType; break;
 			case HLSLBinaryOp_Or:           op = " || "; dstType1 = dstType2 = &binaryExpression->expressionType; break;
 			case HLSLBinaryOp_BitAnd:       op = " & "; dstType1 = dstType2 = commonScalarType(binaryExpression->expression1->expressionType, binaryExpression->expression2->expressionType); break;
@@ -1600,14 +1601,20 @@ void GLSLGenerator::OutputStatements(int indent, HLSLStatement* statement, const
             {
                 OutputDeclaration(forStatement->initialization, false);
             }
-            else
+            else if (forStatement->initializationWithoutType != NULL)
             {
                 OutputExpression(forStatement->initializationWithoutType);
             }
             m_writer.Write("; ");
-            OutputExpression(forStatement->condition, &kBoolType);
+            if (forStatement->condition != NULL)
+            {
+                OutputExpression(forStatement->condition, &kBoolType);
+            }
             m_writer.Write("; ");
-            OutputExpression(forStatement->increment);
+            if (forStatement->increment != NULL)
+            {
+                OutputExpression(forStatement->increment);
+            }
             m_writer.Write(") {");
             m_writer.EndLine();
             OutputStatements(indent + 1, forStatement->statement, returnType);

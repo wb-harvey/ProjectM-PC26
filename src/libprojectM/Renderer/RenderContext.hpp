@@ -29,6 +29,11 @@ public:
     int perPixelMeshX{64}; //!< Per-pixel/per-vertex mesh X resolution.
     int perPixelMeshY{48}; //!< Per-pixel/per-vertex mesh Y resolution.
 
+    float mouseX{-1.0f};       //!< Horizontal mouse position, 0 (left) to 1 (right), or -1 if outside of the window.
+    float mouseY{-1.0f};       //!< Vertical mouse position, 0 (bottom) to 1 (top), or -1 if outside of the window.
+    bool mouseDown{false};     //!< true while the left mouse button is down.
+    bool mouseReleased{false}; //!< true in the frame after the left mouse button was released.
+
     TextureManager* textureManager{nullptr}; //!< Holds all loaded textures for shader access.
 };
 

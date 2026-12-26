@@ -2,6 +2,8 @@
 
 #include <MilkdropPreset/PresetFileParser.hpp>
 
+#include <sstream>
+
 static constexpr auto fileParserTestDataPath{ PROJECTM_TEST_DATA_DIR "/PresetFileParser/" };
 
 using libprojectM::MilkdropPreset::PresetFileParser;
@@ -222,4 +224,16 @@ TEST(PresetFileParser, GetBooleanDefault)
     ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-valueconversion.milk"));
 
     EXPECT_EQ(parser.GetBool("RandomKey", true), true);
+}
+
+TEST(PresetFileParser, MouseVariables)
+{
+    PresetFileParser parser;
+    std::istringstream preset("per_frame_1=x=mouse.x; y = MOUSE . Y;\nper_frame_2=mymouse.x=1;\n");
+    ASSERT_TRUE(parser.Read(preset));
+
+    auto const code = parser.GetExpressionCode("per_frame_");
+    EXPECT_TRUE(code.find("x=pm_mouse_x;") != std::string::npos);
+    EXPECT_TRUE(code.find("pm_mouse_Y") != std::string::npos);
+    EXPECT_TRUE(code.find("mymouse") != std::string::npos);
 }

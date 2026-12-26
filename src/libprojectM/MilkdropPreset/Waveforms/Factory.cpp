@@ -13,6 +13,7 @@
 #include "Waveforms/Milkdrop2077WaveSkewed.hpp"
 #include "Waveforms/Milkdrop2077WaveStar.hpp"
 #include "Waveforms/Milkdrop2077WaveX.hpp"
+#include "Waveforms/MilkDrop3WaveTriangle.hpp"
 #include "Waveforms/SpectrumLine.hpp"
 #include "Waveforms/XYOscillationSpiral.hpp"
 
@@ -70,6 +71,9 @@ auto Factory::Create(WaveformMode mode) -> std::unique_ptr<WaveformMath>
 
         case WaveformMode::Milkdrop2077WaveLasso:
             return std::make_unique<Milkdrop2077WaveLasso>();
+
+        case WaveformMode::MilkDrop3WaveTriangle:
+            return std::make_unique<MilkDrop3WaveTriangle>();
 
         case WaveformMode::Count:
             break;

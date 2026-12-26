@@ -50,13 +50,37 @@ WHAT IS DIFFERENT
   High quality 3D noise  Mostly unsmoothed        Smoothed as in MilkDrop
   Thick shape outlines   Four draw calls each     One draw call each, faster
                                                   in presets with many shapes
+  Double presets         Not supported            Read and drawn, with all 30
+  (.milk2 files)                                  blend patterns and sprites
+  MilkDrop 3 extras in   Not supported            Supported, see "MILKDROP 3"
+  .milk files
+
+
+MILKDROP 3
+----------
+
+A .milk2 file holds two presets that are drawn into one picture. The file sets
+the blend pattern (circle, star, plasma and so on), how much of each preset is
+visible, and sometimes a sprite, which is a picture with its own movement.
+
+These additions work in .milk files and in both halves of a .milk2 file:
+
+- The variables q33 to q64.
+- 16 custom waves and 16 custom shapes instead of 4, with up to 500 sides.
+- The triangle waveform (wave mode 16).
+- The spectrum in shaders: get_fft() and get_fft_hz(), with the preset
+  settings FFTAttack and FFTDecay.
+- The mouse in shaders and equations: mouse.x, mouse.y, mouse.z (button is
+  down) and mouse.w (button was released). The program has to report the mouse
+  with projectm_set_mouse_state(). Otherwise it counts as outside.
+- .jfif and .gif textures. Only the first picture of a .gif is used.
 
 
 WHAT IS THE SAME
 ----------------
 
 - The programming interface. The public headers are those of libprojectM
-  4.1.8 and the library is still named projectM-4.dll, so a program that uses
+  4.1.8, with one function added (projectm_set_mouse_state), and the library is still named projectM-4.dll, so a program that uses
   4.1.8 can use this library in its place. Only the version number the library
   reports is different: 4.8.11. It is the fork's own number, not a version of
   the original projectM.
@@ -88,10 +112,12 @@ on screen. Only part of the collection was compared with MilkDrop by picture.
 KNOWN LIMITS
 ------------
 
-- .milk2 files (MilkDrop 3 double presets) are not supported yet. This is
-  planned.
-- Extras of MilkDrop 3, such as q33 to q64 and more than four custom shapes
-  or waves, are not supported.
+- Some presets that come with MilkDrop 3 have locked shaders (lines starting
+  with MD31= or MD32=). Only MilkDrop 3 can read these. They load here, but
+  are drawn with the simple placeholder shader in the file.
+- The double presets were checked for errors and by eye, and the blend
+  patterns were compared as numbers. They were not compared with MilkDrop 3
+  side by side.
 - 26 shaders still give a different picture. Most are fractals with small
   rounding differences. Six presets that use the shader type "float1" draw in
   color where MilkDrop draws gray.

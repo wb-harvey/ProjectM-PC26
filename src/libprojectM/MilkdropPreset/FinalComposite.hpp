@@ -8,6 +8,7 @@
 
 #include <array>
 #include <memory>
+#include <vector>
 
 namespace libprojectM {
 namespace MilkdropPreset {
@@ -48,6 +49,27 @@ public:
      */
     auto HasCompositeShader() const -> bool;
 
+    /**
+     * @brief The weights of the second half of a double preset, given for each point of the warp mesh.
+     */
+    struct Weights {
+        std::vector<float> values; //!< (gridX + 1) * (gridY + 1) values from 0 to 1, line by line from the bottom left.
+        int gridX{};               //!< The number of mesh cells on the X axis.
+        int gridY{};               //!< The number of mesh cells on the Y axis.
+    };
+
+    /**
+     * @brief Draws the composite shader over the current image. Does nothing if the preset has no composite shader.
+     * @param presetState The preset state to retrieve the configuration values from.
+     * @param perFrameContext The per-frame context used by the shader.
+     * @param weights The weights of the second preset.
+     * @param isFirstPreset true if this is the first preset, which is visible where the weights are low.
+     */
+    void DrawBlended(const PresetState& presetState,
+                     const PerFrameContext& perFrameContext,
+                     const Weights& weights,
+                     bool isFirstPreset);
+
 private:
     /**
      * Composite mesh vertex with all required attributes.
@@ -84,6 +106,13 @@ private:
      * @param presetState The preset state to retrieve the configuration values from.
      */
     void ApplyHueShaderColors(const PresetState& presetState);
+
+    /**
+     * @brief Draws the mesh with the composite shader.
+     * @param presetState The preset state to retrieve the configuration values from.
+     * @param perFrameContext The per-frame context used by the shader.
+     */
+    void DrawMesh(const PresetState& presetState, const PerFrameContext& perFrameContext);
 
     static constexpr int compositeGridWidth{32};
     static constexpr int compositeGridHeight{24};

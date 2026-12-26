@@ -44,6 +44,7 @@ void PerPixelMesh::InitVertexAttrib()
     glEnableVertexAttribArray(3);
     glEnableVertexAttribArray(4);
     glEnableVertexAttribArray(5);
+    glEnableVertexAttribArray(6);
 
     // Only position & texture coordinates are per-vertex, colors are equal all over the grid (used for decay).
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, x)));         // Position, radius & angle
@@ -52,6 +53,7 @@ void PerPixelMesh::InitVertexAttrib()
     glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, centerX)));   // Center coord
     glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, distanceX))); // Distance
     glVertexAttribPointer(5, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, stretchX)));  // Stretch
+    glVertexAttribPointer(6, 3, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, blend)));     // Final texture coordinates & alpha of double presets
 
     // Pre-allocate vertex buffer
     glBufferData(GL_ARRAY_BUFFER, sizeof(MeshVertex) * m_drawVertices.size(), m_drawVertices.data(), GL_STREAM_DRAW);
@@ -130,7 +132,105 @@ void PerPixelMesh::Draw(const PresetState& presetState,
     CalculateMesh(presetState, perFrameContext, perPixelContext);
 
     // Render the resulting mesh.
-    WarpedBlit(presetState, perFrameContext);
+    // No blending between presets here, so we make sure blending is disabled.
+    glDisable(GL_BLEND);
+    WarpedBlit(presetState, perFrameContext, static_cast<float>(*perFrameContext.decay), *perFrameContext.wrap > 0.0001f, false);
+}
+
+auto PerPixelMesh::CalculateTextureCoordinates(const PresetState& presetState,
+                                               const PerFrameContext& perFrameContext,
+                                               PerPixelContext& perPixelContext) -> BlendVertexList
+{
+    auto const& context = presetState.renderContext;
+    if (context.viewportSizeX == 0 || context.viewportSizeY == 0 || context.perPixelMeshX == 0 || context.perPixelMeshY == 0)
+    {
+        return {};
+    }
+
+    InitializeMesh(presetState);
+    CalculateMesh(presetState, perFrameContext, perPixelContext);
+
+    float const warpTime = context.time * presetState.warpAnimSpeed;
+    float const warpScaleInverse = 1.0f / presetState.warpScale;
+    auto const factors = WarpFactors(warpTime);
+    float const halfPixelX = 0.5f / static_cast<float>(context.viewportSizeX);
+    float const halfPixelY = 0.5f / static_cast<float>(context.viewportSizeY);
+
+    BlendVertexList result;
+    result.reserve(m_vertices.size());
+
+    // Keep this in sync with the warp vertex shader.
+    for (auto const& vertex : m_vertices)
+    {
+        float const zoomInverse = 1.0f / std::pow(vertex.zoom, std::pow(vertex.zoomExp, vertex.radius * 2.0f - 1.0f));
+
+        float u = (vertex.x * 0.5f - halfPixelX) * context.aspectX * zoomInverse + 0.5f;
+        float v = (vertex.y * 0.5f - halfPixelY) * context.aspectY * zoomInverse + 0.5f;
+
+        // Stretch on X, Y
+        u = (u - vertex.centerX) / vertex.stretchX + vertex.centerX;
+        v = (v - vertex.centerY) / vertex.stretchY + vertex.centerY;
+
+        // Warping
+        float const warp = vertex.warp * 0.0035f;
+        u += warp * std::sin(warpTime * 0.333f + warpScaleInverse * (vertex.x * factors[0] - vertex.y * factors[3]));
+        v += warp * std::cos(warpTime * 0.375f - warpScaleInverse * (vertex.x * factors[2] + vertex.y * factors[1]));
+        u += warp * std::cos(warpTime * 0.753f - warpScaleInverse * (vertex.x * factors[1] - vertex.y * factors[2]));
+        v += warp * std::sin(warpTime * 0.825f + warpScaleInverse * (vertex.x * factors[0] + vertex.y * factors[3]));
+
+        // Rotation
+        float const u2 = u - vertex.centerX;
+        float const v2 = v - vertex.centerY;
+        float const cosRotation = std::cos(vertex.rot);
+        float const sinRotation = std::sin(vertex.rot);
+        u = u2 * cosRotation - v2 * sinRotation + vertex.centerX;
+        v = u2 * sinRotation + v2 * cosRotation + vertex.centerY;
+
+        // Translation, undoing the aspect ratio fix and the final half-texel offset
+        BlendVertex blendVertex;
+        blendVertex.u = (u - vertex.distanceX - 0.5f) * context.invAspectX + 0.5f + halfPixelX;
+        blendVertex.v = (v - vertex.distanceY - 0.5f) * context.invAspectY + 0.5f + halfPixelY;
+        blendVertex.alpha = 1.0f;
+        result.push_back(blendVertex);
+    }
+
+    return result;
+}
+
+void PerPixelMesh::DrawBlended(const PresetState& presetState,
+                               const PerFrameContext& perFrameContext,
+                               const BlendVertexList& vertices,
+                               float decay, bool wrap, bool blend)
+{
+    if (vertices.empty() || vertices.size() != m_vertices.size())
+    {
+        return;
+    }
+
+    for (size_t index = 0; index < vertices.size(); index++)
+    {
+        m_vertices[index].blend = vertices[index];
+    }
+
+    if (blend)
+    {
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    }
+    else
+    {
+        glDisable(GL_BLEND);
+    }
+
+    WarpedBlit(presetState, perFrameContext, decay, wrap, true);
+
+    glDisable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+auto PerPixelMesh::HasWarpShader() const -> bool
+{
+    return m_warpShader != nullptr;
 }
 
 void PerPixelMesh::InitializeMesh(const PresetState& presetState)
@@ -290,27 +390,29 @@ void PerPixelMesh::CalculateMesh(const PresetState& presetState, const PerFrameC
     }
 }
 
+auto PerPixelMesh::WarpFactors(float warpTime) -> std::array<float, 4>
+{
+    return {{11.68f + 4.0f * cosf(warpTime * 1.413f + 10),
+             8.77f + 3.0f * cosf(warpTime * 1.113f + 7),
+             10.54f + 3.0f * cosf(warpTime * 1.233f + 3),
+             11.49f + 4.0f * cosf(warpTime * 0.933f + 5)}};
+}
+
 void PerPixelMesh::WarpedBlit(const PresetState& presetState,
-                              const PerFrameContext& perFrameContext)
+                              const PerFrameContext& perFrameContext,
+                              float decay, bool wrap, bool useBlendVertices)
 {
     // Warp stuff
     float const warpTime = presetState.renderContext.time * presetState.warpAnimSpeed;
     float const warpScaleInverse = 1.0f / presetState.warpScale;
-    glm::vec4 const warpFactors{
-        11.68f + 4.0f * cosf(warpTime * 1.413f + 10),
-        8.77f + 3.0f * cosf(warpTime * 1.113f + 7),
-        10.54f + 3.0f * cosf(warpTime * 1.233f + 3),
-        11.49f + 4.0f * cosf(warpTime * 0.933f + 5),
-    };
+    auto const factors = WarpFactors(warpTime);
+    glm::vec4 const warpFactors{factors[0], factors[1], factors[2], factors[3]};
 
     glm::vec2 const halfPixel{0.5f / static_cast<float>(presetState.renderContext.viewportSizeX),
                               0.5f / static_cast<float>(presetState.renderContext.viewportSizeY)};
 
     // Decay
-    float decay = std::min(static_cast<float>(*perFrameContext.decay), 1.0f);
-
-    // No blending between presets here, so we make sure blending is disabled.
-    glDisable(GL_BLEND);
+    decay = std::min(decay, 1.0f);
 
     if (!m_warpShader)
     {
@@ -326,6 +428,7 @@ void PerPixelMesh::WarpedBlit(const PresetState& presetState,
         m_perPixelMeshShader.SetUniformFloat4("warpFactors", warpFactors);
         m_perPixelMeshShader.SetUniformFloat("decay", decay);
         m_perPixelMeshShader.SetUniformFloat2("halfPixel", halfPixel);
+        m_perPixelMeshShader.SetUniformInt("useBlendVertices", useBlendVertices ? 1 : 0);
     }
     else
     {
@@ -340,13 +443,14 @@ void PerPixelMesh::WarpedBlit(const PresetState& presetState,
         shader.SetUniformFloat4("warpFactors", warpFactors);
         shader.SetUniformFloat("decay", decay);
         shader.SetUniformFloat2("halfPixel", halfPixel);
+        shader.SetUniformInt("useBlendVertices", useBlendVertices ? 1 : 0);
     }
 
     assert(!presetState.mainTexture.expired());
     presetState.mainTexture.lock()->Bind(0);
 
     // Set wrap mode and bind the sampler to get interpolation right.
-    if (*perFrameContext.wrap > 0.0001f)
+    if (wrap)
     {
         m_perPixelSampler.WrapMode(GL_REPEAT);
     }

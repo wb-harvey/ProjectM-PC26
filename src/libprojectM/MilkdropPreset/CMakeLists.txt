@@ -10,6 +10,7 @@ set(SHADER_FILES
         Shaders/PresetShaderHeaderGlsl330.inc
         Shaders/PresetWarpFragmentShaderGlsl330.frag
         Shaders/PresetWarpVertexShaderGlsl330.vert
+        Shaders/SpriteFragmentShaderGlsl330.frag
         Shaders/TexturedDrawFragmentShaderGlsl330.frag
         Shaders/TexturedDrawVertexShaderGlsl330.vert
         Shaders/UntexturedDrawFragmentShaderGlsl330.frag
@@ -40,6 +41,8 @@ add_library(MilkdropPreset OBJECT
         ${SHADER_FILES}
         ${CMAKE_CURRENT_BINARY_DIR}/MilkdropStaticShaders.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/MilkdropStaticShaders.hpp
+        BlendPattern.cpp
+        BlendPattern.hpp
         BlurTexture.cpp
         BlurTexture.hpp
         Border.cpp
@@ -51,6 +54,10 @@ add_library(MilkdropPreset OBJECT
         CustomWaveform.hpp
         DarkenCenter.cpp
         DarkenCenter.hpp
+        DoublePreset.cpp
+        DoublePreset.hpp
+        DoublePresetFile.cpp
+        DoublePresetFile.hpp
         EvalLibMutex.cpp
         Factory.cpp
         Factory.hpp
@@ -81,6 +88,10 @@ add_library(MilkdropPreset OBJECT
         PresetState.hpp
         ShapePerFrameContext.cpp
         ShapePerFrameContext.hpp
+        SpectrumTexture.cpp
+        SpectrumTexture.hpp
+        Sprite.cpp
+        Sprite.hpp
         VideoEcho.cpp
         VideoEcho.hpp
         Waveform.cpp
@@ -120,6 +131,8 @@ add_library(MilkdropPreset OBJECT
         Waveforms/Milkdrop2077WaveStar.hpp
         Waveforms/Milkdrop2077WaveX.cpp
         Waveforms/Milkdrop2077WaveX.hpp
+        Waveforms/MilkDrop3WaveTriangle.cpp
+        Waveforms/MilkDrop3WaveTriangle.hpp
         Waveforms/SpectrumLine.cpp
         Waveforms/SpectrumLine.hpp
         Waveforms/WaveformMath.cpp

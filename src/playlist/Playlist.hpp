@@ -116,7 +116,7 @@ public:
     /**
      * @brief Adds presets (recursively) from the given path.
      *
-     * The function will scan the given path (and possible subdirs) for files with a .milk extension
+     * The function will scan the given path (and possible subdirs) for files with a .milk or .milk2 extension
      * and and the to the playlist, starting at the given index.
      *
      * The order of the added files is unspecified. Use the Sort() method to sort the playlist or

@@ -187,6 +187,7 @@ void ProjectM::RenderFrame()
         m_textureCopier->Draw(m_activePreset->OutputTexture(), false, false);
     }
 
+    m_mouseReleased = false;
     m_frameCount++;
     m_previousFrameVolume = audioData.vol;
 }
@@ -436,6 +437,15 @@ void ProjectM::TouchDestroyAll()
     // UNIMPLEMENTED
 }
 
+void ProjectM::SetMouseState(float x, float y, bool leftButtonDown)
+{
+    bool const isInside = x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f;
+    m_mouseX = isInside ? x : -1.0f;
+    m_mouseY = isInside ? 1.0f - y : -1.0f;
+    m_mouseReleased = m_mouseReleased || (m_mouseDown && !leftButtonDown);
+    m_mouseDown = leftButtonDown;
+}
+
 auto ProjectM::GetRenderContext() -> Renderer::RenderContext
 {
     Renderer::RenderContext ctx{};
@@ -451,6 +461,10 @@ auto ProjectM::GetRenderContext() -> Renderer::RenderContext
     ctx.invAspectY = 1.0f / ctx.aspectY;
     ctx.perPixelMeshX = static_cast<int>(m_meshX);
     ctx.perPixelMeshY = static_cast<int>(m_meshY);
+    ctx.mouseX = m_mouseX;
+    ctx.mouseY = m_mouseY;
+    ctx.mouseDown = m_mouseDown;
+    ctx.mouseReleased = m_mouseReleased;
     ctx.textureManager = m_textureManager.get();
 
     return ctx;

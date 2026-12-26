@@ -318,6 +318,12 @@ void projectm_touch_destroy_all(projectm_handle instance)
     projectMInstance->TouchDestroyAll();
 }
 
+void projectm_set_mouse_state(projectm_handle instance, float x, float y, bool left_button_down)
+{
+    auto projectMInstance = handle_to_instance(instance);
+    projectMInstance->SetMouseState(x, y, left_button_down);
+}
+
 bool projectm_get_preset_locked(projectm_handle instance)
 {
     auto projectMInstance = handle_to_instance(instance);

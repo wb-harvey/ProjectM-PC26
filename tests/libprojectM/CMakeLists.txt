@@ -1,11 +1,14 @@
 find_package(GTest 1.10 REQUIRED NO_MODULE)
 
 add_executable(projectM-unittest
+        BlendPatternTest.cpp
+        DoublePresetFileTest.cpp
         HLSLParserTest.cpp
         HLSLModuloTest.cpp
         MilkdropShaderCommentParsingTest.cpp
         PCMTest.cpp
         PresetFileParserTest.cpp
+        SpectrumTextureTest.cpp
         WaveformAlignerTest.cpp
         PresetFileParserTest.cpp
         MilkdropShaderCommentParsingTest.cpp

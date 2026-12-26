@@ -33,6 +33,7 @@
 #include "PerFrameContext.hpp"
 #include "PerPixelContext.hpp"
 #include "PerPixelMesh.hpp"
+#include "Sprite.hpp"
 #include "Preset.hpp"
 #include "Waveform.hpp"
 
@@ -43,6 +44,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace libprojectM {
 namespace MilkdropPreset {
@@ -87,6 +89,8 @@ public:
     void DrawInitialImage(const std::shared_ptr<Renderer::Texture>& image, const Renderer::RenderContext& renderContext) override;
 
 private:
+    friend class DoublePreset; // Draws the parts of two presets in turn.
+
     void PerFrameUpdate();
 
     void Load(const std::string& pathname);
@@ -120,13 +124,14 @@ private:
 
     MotionVectors m_motionVectors;                                                      //!< Motion vector grid.
     Waveform m_waveform;                                                                //!< Preset default waveform.
-    std::array<std::unique_ptr<CustomWaveform>, CustomWaveformCount> m_customWaveforms; //!< Custom waveforms in this preset.
-    std::array<std::unique_ptr<CustomShape>, CustomShapeCount> m_customShapes;          //!< Custom shapes in this preset.
+    std::vector<std::unique_ptr<CustomWaveform>> m_customWaveforms;                     //!< Custom waveforms in this preset, without unused ones.
+    std::vector<std::unique_ptr<CustomShape>> m_customShapes;                           //!< Custom shapes in this preset, without unused ones.
     DarkenCenter m_darkenCenter;                                                        //!< Center darkening effect.
     Border m_border;                                                                    //!< Inner/outer borders.
     Renderer::CopyTexture m_flipTexture;                                                //!< Texture flip filter
 
     FinalComposite m_finalComposite; //!< Final composite shader or filters.
+    Sprite m_sprite;                 //!< The preset's sprite, a MilkDrop 3 feature.
 
     bool m_isFirstFrame{true}; //!< Controls drawing the motion vectors starting with the second frame.
 };

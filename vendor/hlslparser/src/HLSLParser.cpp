@@ -18,8 +18,10 @@
 #include <cstdlib>
 #include <ctype.h>
 #include <iostream>
-#include <stack>
+#include <map>
 #include <string.h>
+#include <string>
+#include <vector>
 
 #if defined _WIN32 && !defined alloca
 #include <malloc.h>
@@ -715,9 +717,9 @@ const Intrinsic _intrinsic[] =
         Intrinsic("texCUBEsize", HLSLBaseType_Int, HLSLBaseType_SamplerCube),
 
         Intrinsic( "sincos", HLSLBaseType_Void,  HLSLBaseType_Float,   HLSLBaseType_Float,  HLSLBaseType_Float ),
-        Intrinsic( "sincos", HLSLBaseType_Void,  HLSLBaseType_Float2,  HLSLBaseType_Float,  HLSLBaseType_Float2 ),
-        Intrinsic( "sincos", HLSLBaseType_Void,  HLSLBaseType_Float3,  HLSLBaseType_Float,  HLSLBaseType_Float3 ),
-        Intrinsic( "sincos", HLSLBaseType_Void,  HLSLBaseType_Float4,  HLSLBaseType_Float,  HLSLBaseType_Float4 ),
+        Intrinsic( "sincos", HLSLBaseType_Void,  HLSLBaseType_Float2,  HLSLBaseType_Float2, HLSLBaseType_Float2 ),
+        Intrinsic( "sincos", HLSLBaseType_Void,  HLSLBaseType_Float3,  HLSLBaseType_Float3, HLSLBaseType_Float3 ),
+        Intrinsic( "sincos", HLSLBaseType_Void,  HLSLBaseType_Float4,  HLSLBaseType_Float4, HLSLBaseType_Float4 ),
 
         Intrinsic( "mad", HLSLBaseType_Float, HLSLBaseType_Float, HLSLBaseType_Float, HLSLBaseType_Float ),
         Intrinsic( "mad", HLSLBaseType_Float2, HLSLBaseType_Float2, HLSLBaseType_Float2, HLSLBaseType_Float2 ),
@@ -1817,7 +1819,7 @@ bool HLSLParser::ParseStatement(HLSLStatement*& statement, const HLSLType& retur
             return false;
         }
         BeginScope();
-        if (!ParseDeclaration(forStatement->initialization) && !ParseExpression(forStatement->initializationWithoutType))
+        if (m_tokenizer.GetToken() != ';' && !ParseDeclaration(forStatement->initialization) && !ParseExpressionSequence(forStatement->initializationWithoutType))
         {
             return false;
         }
@@ -1825,12 +1827,19 @@ bool HLSLParser::ParseStatement(HLSLStatement*& statement, const HLSLType& retur
         {
             return false;
         }
-        ParseExpression(forStatement->condition);
+        // Each part can be left out.
+        if (m_tokenizer.GetToken() != ';' && !ParseExpression(forStatement->condition))
+        {
+            return false;
+        }
         if (!Expect(';'))
         {
             return false;
         }
-        ParseExpression(forStatement->increment);
+        if (m_tokenizer.GetToken() != ')' && !ParseExpressionSequence(forStatement->increment))
+        {
+            return false;
+        }
         if (!Expect(')'))
         {
             return false;
@@ -1989,11 +1998,23 @@ bool HLSLParser::ParseDeclaration(HLSLDeclaration*& declaration)
         declaration2->type  = type;
         declaration2->name  = name;
 
-        DeclareVariable( declaration2->name, declaration2->type );
+        // A variable replacing another one of the same name can still use the other one in its initial value,
+        // e.g. "float aspect = aspect.x / aspect.y;"
+        bool isGlobal = false;
+        bool const replacesVariable = FindVariable( declaration2->name, isGlobal ) != NULL;
+        if (!replacesVariable)
+        {
+            DeclareVariable( declaration2->name, declaration2->type );
+        }
 
         // Handle option assignment of the declared variables(s).
         if (!ParseDeclarationAssignment( declaration2 )) {
             return false;
+        }
+
+        if (replacesVariable)
+        {
+            DeclareVariable( declaration2->name, declaration2->type );
         }
 
         if (firstDeclaration == NULL) firstDeclaration = declaration2;
@@ -2121,6 +2142,32 @@ bool HLSLParser::ParseExpression(HLSLExpression*& expression)
             return false;
         }
 
+        expression = binaryExpression;
+    }
+
+    return true;
+}
+
+// Parses one or more expressions with commas between them. Each one is executed, and the last one is the result.
+bool HLSLParser::ParseExpressionSequence(HLSLExpression*& expression)
+{
+    if (!ParseExpression(expression))
+    {
+        return false;
+    }
+
+    while (Accept(','))
+    {
+        HLSLExpression* expression2 = NULL;
+        if (!ParseExpression(expression2))
+        {
+            return false;
+        }
+        HLSLBinaryExpression* binaryExpression = m_tree->AddNode<HLSLBinaryExpression>(expression->fileName, expression->line);
+        binaryExpression->binaryOp = HLSLBinaryOp_Comma;
+        binaryExpression->expression1 = expression;
+        binaryExpression->expression2 = expression2;
+        binaryExpression->expressionType = expression2->expressionType;
         expression = binaryExpression;
     }
 
@@ -3421,9 +3468,358 @@ static void AppendMacroSource(std::string& value, const char* start, size_t leng
 }
 
 // A macro containing whole statements can't be put in parentheses.
+// A simple name doesn't need any, and they aren't allowed if the macro is used as the name of a new variable.
 static bool MacroNeedsParentheses(const HLSLMacro* macro)
 {
-    return strchr(macro->value, ';') == NULL;
+    const char* c = macro->value;
+    while (isalnum(static_cast<unsigned char>(*c)) || *c == '_')
+    {
+        c++;
+    }
+    return *c != '\0' && strchr(macro->value, ';') == NULL;
+}
+
+namespace {
+
+// Evaluates the condition of an #if directive.
+class PreprocessorCondition
+{
+public:
+    using MacroMap = std::map<std::string, std::string>;
+
+    PreprocessorCondition(const std::string& text, const MacroMap& macros)
+        : m_text(text)
+        , m_macros(macros)
+    {
+    }
+
+    // Returns false if the condition has a syntax error.
+    bool Evaluate(bool& result)
+    {
+        result = ParseOr() != 0;
+        SkipSpaces();
+        return !m_failed && m_pos == m_text.length();
+    }
+
+private:
+    void SkipSpaces()
+    {
+        while (m_pos < m_text.length() && isspace(static_cast<unsigned char>(m_text[m_pos])))
+        {
+            m_pos++;
+        }
+    }
+
+    bool AcceptText(const char* text)
+    {
+        SkipSpaces();
+        size_t const length = strlen(text);
+        if (m_text.compare(m_pos, length, text) != 0)
+        {
+            return false;
+        }
+        m_pos += length;
+        return true;
+    }
+
+    std::string AcceptName()
+    {
+        SkipSpaces();
+        size_t const start = m_pos;
+        while (m_pos < m_text.length() && (isalnum(static_cast<unsigned char>(m_text[m_pos])) || m_text[m_pos] == '_'))
+        {
+            m_pos++;
+        }
+        return m_text.substr(start, m_pos - start);
+    }
+
+    long ParseOr()
+    {
+        long value = ParseAnd();
+        while (AcceptText("||"))
+        {
+            long const value2 = ParseAnd();
+            value = (value != 0 || value2 != 0) ? 1 : 0;
+        }
+        return value;
+    }
+
+    long ParseAnd()
+    {
+        long value = ParseComparison();
+        while (AcceptText("&&"))
+        {
+            long const value2 = ParseComparison();
+            value = (value != 0 && value2 != 0) ? 1 : 0;
+        }
+        return value;
+    }
+
+    long ParseComparison()
+    {
+        long const value = ParseSum();
+        if (AcceptText("==")) return value == ParseSum();
+        if (AcceptText("!=")) return value != ParseSum();
+        if (AcceptText("<=")) return value <= ParseSum();
+        if (AcceptText(">=")) return value >= ParseSum();
+        if (AcceptText("<")) return value < ParseSum();
+        if (AcceptText(">")) return value > ParseSum();
+        return value;
+    }
+
+    long ParseSum()
+    {
+        long value = ParseOperand();
+        while (true)
+        {
+            if (AcceptText("+"))
+            {
+                value += ParseOperand();
+            }
+            else if (AcceptText("-"))
+            {
+                value -= ParseOperand();
+            }
+            else
+            {
+                return value;
+            }
+        }
+    }
+
+    long ParseOperand()
+    {
+        // Also stops macros using each other.
+        if (m_failed || ++m_operands > 1000)
+        {
+            m_failed = true;
+            return 0;
+        }
+
+        if (AcceptText("!"))
+        {
+            return ParseOperand() == 0 ? 1 : 0;
+        }
+        if (AcceptText("-"))
+        {
+            return -ParseOperand();
+        }
+        if (AcceptText("("))
+        {
+            long const value = ParseOr();
+            m_failed = m_failed || !AcceptText(")");
+            return value;
+        }
+
+        std::string const name = AcceptName();
+        if (name.empty())
+        {
+            m_failed = true;
+            return 0;
+        }
+        if (isdigit(static_cast<unsigned char>(name[0])))
+        {
+            return strtol(name.c_str(), NULL, 0);
+        }
+        if (name == "defined")
+        {
+            bool const parentheses = AcceptText("(");
+            bool const isDefined = m_macros.count(AcceptName()) != 0;
+            m_failed = m_failed || (parentheses && !AcceptText(")"));
+            return isDefined ? 1 : 0;
+        }
+
+        auto const macro = m_macros.find(name);
+        if (macro == m_macros.end() || m_depth >= 8)
+        {
+            // Unknown names are zero.
+            return 0;
+        }
+        PreprocessorCondition value(macro->second, m_macros);
+        value.m_depth = m_depth + 1;
+        long const result = value.ParseOr();
+        return value.m_failed ? 0 : result;
+    }
+
+    std::string const m_text;
+    const MacroMap& m_macros;
+    size_t m_pos = 0;
+    int m_operands = 0;
+    int m_depth = 0;
+    bool m_failed = false;
+};
+
+// Replaces all comments with spaces, but keeps the line breaks.
+std::string RemoveComments(const std::string& source)
+{
+    std::string result = source;
+    size_t pos = 0;
+    while (pos < result.length())
+    {
+        if (result.compare(pos, 2, "//") == 0)
+        {
+            while (pos < result.length() && result[pos] != '\n')
+            {
+                result[pos++] = ' ';
+            }
+        }
+        else if (result.compare(pos, 2, "/*") == 0)
+        {
+            size_t const found = result.find("*/", pos + 2);
+            size_t const end = found == std::string::npos ? result.length() : found + 2;
+            for (; pos < end; pos++)
+            {
+                if (result[pos] != '\n')
+                {
+                    result[pos] = ' ';
+                }
+            }
+        }
+        else
+        {
+            pos++;
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+// Handles #if, #ifdef, #ifndef, #elif, #else, #endif and #undef. Inactive lines are left empty, so all line numbers stay
+// the same. Spaces after the # of other directives are removed.
+bool HLSLParser::ProcessConditionals(const std::string& source, std::string& result)
+{
+    struct Block {
+        bool parentActive; // false if the whole block is inside of an inactive one.
+        bool active;       // true if the current branch is used.
+        bool done;         // true if one of the branches was already used.
+    };
+
+    std::vector<Block> blocks;
+    PreprocessorCondition::MacroMap macros;
+
+    result.clear();
+    result.reserve(source.length());
+
+    // Directives inside of comments don't count. Both texts have the same length.
+    std::string const code = RemoveComments(source);
+
+    size_t lineStart = 0;
+    while (lineStart < source.length())
+    {
+        size_t const found = source.find('\n', lineStart);
+        size_t const lineEnd = found == std::string::npos ? source.length() : found;
+        std::string const line = code.substr(lineStart, lineEnd - lineStart);
+        bool const isActive = blocks.empty() || blocks.back().active;
+        bool keepLine = isActive;
+
+        size_t const hash = line.find_first_not_of(" \t\r");
+        if (hash != std::string::npos && line[hash] == '#')
+        {
+            size_t const nameStart = std::min(line.length(), line.find_first_not_of(" \t", hash + 1));
+            size_t nameEnd = nameStart;
+            while (nameEnd < line.length() && isalpha(static_cast<unsigned char>(line[nameEnd])))
+            {
+                nameEnd++;
+            }
+            std::string const name = line.substr(nameStart, nameEnd - nameStart);
+            std::string argument = line.substr(nameEnd);
+            argument.erase(0, std::min(argument.length(), argument.find_first_not_of(" \t")));
+            argument.erase(argument.find_last_not_of(" \t\r") + 1);
+            size_t firstWordEnd = 0;
+            while (firstWordEnd < argument.length() && (isalnum(static_cast<unsigned char>(argument[firstWordEnd])) || argument[firstWordEnd] == '_'))
+            {
+                firstWordEnd++;
+            }
+            std::string const firstWord = argument.substr(0, firstWordEnd);
+
+            if (name == "if" || name == "ifdef" || name == "ifndef")
+            {
+                bool condition = false;
+                if (isActive)
+                {
+                    if (name == "if")
+                    {
+                        if (!PreprocessorCondition(argument, macros).Evaluate(condition))
+                        {
+                            m_tokenizer.Error("#if evaluation failed: '%s'", argument.c_str());
+                            return false;
+                        }
+                    }
+                    else
+                    {
+                        condition = (macros.count(firstWord) != 0) == (name == "ifdef");
+                    }
+                }
+                blocks.push_back({isActive, isActive && condition, condition});
+                keepLine = false;
+            }
+            else if (name == "else" || name == "elif")
+            {
+                if (blocks.empty())
+                {
+                    m_tokenizer.Error("#%s without #if", name.c_str());
+                    return false;
+                }
+                Block& block = blocks.back();
+                bool condition = block.parentActive && !block.done;
+                if (condition && name == "elif" && !PreprocessorCondition(argument, macros).Evaluate(condition))
+                {
+                    m_tokenizer.Error("#elif evaluation failed: '%s'", argument.c_str());
+                    return false;
+                }
+                block.active = condition;
+                block.done = block.done || condition;
+                keepLine = false;
+            }
+            else if (name == "endif")
+            {
+                if (blocks.empty())
+                {
+                    m_tokenizer.Error("#endif without #if");
+                    return false;
+                }
+                blocks.pop_back();
+                keepLine = false;
+            }
+            else if (name == "undef")
+            {
+                if (isActive)
+                {
+                    macros.erase(firstWord);
+                }
+                keepLine = false;
+            }
+            else if (isActive)
+            {
+                if (name == "define")
+                {
+                    macros[firstWord] = argument.substr(firstWordEnd);
+                }
+                result.append("#");
+                result.append(source, lineStart + nameStart, lineEnd - lineStart - nameStart);
+                keepLine = false;
+            }
+        }
+
+        if (keepLine)
+        {
+            result.append(source, lineStart, lineEnd - lineStart);
+        }
+        if (lineEnd < source.length())
+        {
+            result.push_back('\n');
+        }
+        lineStart = lineEnd + 1;
+    }
+
+    if (!blocks.empty())
+    {
+        m_tokenizer.Error("#if without #endif");
+        return false;
+    }
+
+    return true;
 }
 
 bool HLSLParser::ParsePreprocessorDefine()
@@ -3566,6 +3962,16 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
 
     m_tokenizer = HLSLTokenizer(fileName, buffer, length);
 
+    std::string source;
+    if (!ProcessConditionals(std::string(buffer, length), source))
+    {
+        return false;
+    }
+    buffer = source.c_str();
+    length = source.length();
+
+    m_tokenizer = HLSLTokenizer(fileName, buffer, length);
+
     // Fisrt pass, grab #define
     while (m_tokenizer.GetToken() != HLSLToken_EndOfStream)
     {
@@ -3646,47 +4052,14 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
         index++;
     }
 
-    // Fouth pass, search and replace preprocessor directives
-    std::stack<bool> isCodeActive;
-    isCodeActive.push(true);
+    // Fouth pass, remove the definitions and replace the macros
     m_tokenizer = HLSLTokenizer(fileName, buffer, length);
     sourcePreprocessed.clear();
-    while (m_tokenizer.GetToken() != HLSLToken_EndOfStream && !isCodeActive.empty())
+    while (m_tokenizer.GetToken() != HLSLToken_EndOfStream)
     {
         bool addOriginalSource = true;
 
-        if (m_tokenizer.GetToken() == HLSLToken_PreprocessorIf)
-        {
-            while (m_tokenizer.GetToken() != HLSLToken_IntLiteral && m_tokenizer.GetToken() != HLSLToken_EndOfLine)
-            {
-                m_tokenizer.Next(false);
-            }
-
-            if (m_tokenizer.GetToken() == HLSLToken_IntLiteral)
-            {
-                isCodeActive.push(m_tokenizer.GetInt() != 0);
-            }
-            else
-            {
-                m_tokenizer.Error("#if evaluation failed: not an integer");
-                return false;
-            }
-            addOriginalSource = false;
-        }
-        else if (m_tokenizer.GetToken() == HLSLToken_PreprocessorElse)
-        {
-            // Invert stack state
-            bool state = isCodeActive.top();
-            isCodeActive.pop();
-            isCodeActive.push(!state);
-            addOriginalSource = false;
-        }
-        else if (m_tokenizer.GetToken() == HLSLToken_PreprocessorEndif)
-        {
-            isCodeActive.pop();
-            addOriginalSource = false;
-        }
-        else if (m_tokenizer.GetToken() == HLSLToken_PreprocessorDefine)
+        if (m_tokenizer.GetToken() == HLSLToken_PreprocessorDefine)
         {
             // Skip macros definition
             while(m_tokenizer.GetToken() != HLSLToken_EndOfLine)
@@ -3696,13 +4069,9 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
 
             addOriginalSource = false;
         }
-        else if (m_tokenizer.GetToken() == HLSLToken_Identifier && isCodeActive.top())
+        else if (m_tokenizer.GetToken() == HLSLToken_Identifier)
         {
             ProcessMacroFromIdentifier(sourcePreprocessed, addOriginalSource);
-        }
-        else if (!isCodeActive.top())
-        {
-            addOriginalSource = false;
         }
 
         if (addOriginalSource)
@@ -3715,7 +4084,7 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
     }
 
 
-    return isCodeActive.size() == 1;
+    return true;
 }
 
 

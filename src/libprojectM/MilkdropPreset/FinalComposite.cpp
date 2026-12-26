@@ -2,6 +2,7 @@
 
 #include "PresetState.hpp"
 
+#include <algorithm>
 #include <cstddef>
 
 #ifdef MILKDROP_PRESET_DEBUG
@@ -118,14 +119,7 @@ void FinalComposite::Draw(const PresetState& presetState, const PerFrameContext&
 
         // Render the grid
         glDisable(GL_BLEND);
-        glBindVertexArray(m_vaoID);
-        glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(MeshVertex) * vertexCount, m_vertices.data());
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-        m_compositeShader->LoadVariables(presetState, perFrameContext);
-
-        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+        DrawMesh(presetState, perFrameContext);
     }
     else
     {
@@ -134,6 +128,66 @@ void FinalComposite::Draw(const PresetState& presetState, const PerFrameContext&
         m_filters->Draw(perFrameContext);
     }
 
+    glBindVertexArray(0);
+    Renderer::Shader::Unbind();
+}
+
+void FinalComposite::DrawMesh(const PresetState& presetState, const PerFrameContext& perFrameContext)
+{
+    glBindVertexArray(m_vaoID);
+    glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(MeshVertex) * vertexCount, m_vertices.data());
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    m_compositeShader->LoadVariables(presetState, perFrameContext);
+
+    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+}
+
+void FinalComposite::DrawBlended(const PresetState& presetState,
+                                 const PerFrameContext& perFrameContext,
+                                 const Weights& weights,
+                                 bool isFirstPreset)
+{
+    if (!m_compositeShader || weights.gridX < 2 || weights.gridY < 2)
+    {
+        return;
+    }
+
+    InitializeMesh(presetState);
+    ApplyHueShaderColors(presetState);
+
+    // The composite mesh is different from the warp mesh, so the weights are interpolated.
+    int const lineLength = weights.gridX + 1;
+    for (auto& vertex : m_vertices)
+    {
+        float const x = std::min(std::max((vertex.x * 0.5f + 0.5f) * static_cast<float>(weights.gridX + 1), 0.0f), static_cast<float>(weights.gridX - 1));
+        float const y = std::min(std::max((vertex.y * 0.5f + 0.5f) * static_cast<float>(weights.gridY + 1), 0.0f), static_cast<float>(weights.gridY - 1));
+        auto const column = static_cast<int>(x);
+        auto const row = static_cast<int>(y);
+        float const fractionX = x - static_cast<float>(column);
+        float const fractionY = y - static_cast<float>(row);
+
+        auto const* const lower = &weights.values.at(row * lineLength + column);
+        auto const* const upper = &weights.values.at((row + 1) * lineLength + column);
+        vertex.a = (lower[0] * (1.0f - fractionX) + lower[1] * fractionX) * (1.0f - fractionY) +
+                   (upper[0] * (1.0f - fractionX) + upper[1] * fractionX) * fractionY;
+    }
+
+    glEnable(GL_BLEND);
+    if (isFirstPreset)
+    {
+        glBlendFuncSeparate(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ZERO, GL_ONE);
+    }
+    else
+    {
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    }
+
+    DrawMesh(presetState, perFrameContext);
+
+    glDisable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glBindVertexArray(0);
     Renderer::Shader::Unbind();
 }

@@ -26,6 +26,8 @@ uniform float4   _c12;          // .xyz = mip info for main image
                                 // .w = unused
 uniform float4   _c13;          // .xy = blur2_min, blur2_max
                                 // .zw = blur3_min, blur3_max
+uniform float4   _c14;          // mouse (MilkDrop 3): .xy = position, 0..1 from the top left, -1 if outside
+                                // .z = 1 while the left button is down, .w = 1 in the frame it is released
 uniform float4   _qa;           // q vars bank 1 [q1-q4]
 uniform float4   _qb;           // q vars bank 2 [q5-q8]
 uniform float4   _qc;           // q vars ...
@@ -34,6 +36,14 @@ uniform float4   _qe;           // q vars
 uniform float4   _qf;           // q vars
 uniform float4   _qg;           // q vars
 uniform float4   _qh;           // q vars bank 8 [q29-q32]
+uniform float4   _qi;           // q vars (MilkDrop 3)
+uniform float4   _qj;           // q vars (MilkDrop 3)
+uniform float4   _qk;           // q vars (MilkDrop 3)
+uniform float4   _ql;           // q vars (MilkDrop 3)
+uniform float4   _qm;           // q vars (MilkDrop 3)
+uniform float4   _qn;           // q vars (MilkDrop 3)
+uniform float4   _qo;           // q vars (MilkDrop 3)
+uniform float4   _qp;           // q vars bank 16 [q61-q64]
 
 // note: in general, don't use the current time w/the *dynamic* rotations!
 
@@ -118,6 +128,38 @@ uniform float4x3 rot_rand4;
 #define q30 _qh.y
 #define q31 _qh.z
 #define q32 _qh.w
+#define q33 _qi.x
+#define q34 _qi.y
+#define q35 _qi.z
+#define q36 _qi.w
+#define q37 _qj.x
+#define q38 _qj.y
+#define q39 _qj.z
+#define q40 _qj.w
+#define q41 _qk.x
+#define q42 _qk.y
+#define q43 _qk.z
+#define q44 _qk.w
+#define q45 _ql.x
+#define q46 _ql.y
+#define q47 _ql.z
+#define q48 _ql.w
+#define q49 _qm.x
+#define q50 _qm.y
+#define q51 _qm.z
+#define q52 _qm.w
+#define q53 _qn.x
+#define q54 _qn.y
+#define q55 _qn.z
+#define q56 _qn.w
+#define q57 _qo.x
+#define q58 _qo.y
+#define q59 _qo.z
+#define q60 _qo.w
+#define q61 _qp.x
+#define q62 _qp.y
+#define q63 _qp.z
+#define q64 _qp.w
 
 #define aspect   _c0
 
@@ -139,6 +181,13 @@ uniform float4x3 rot_rand4;
 #define blur3_min _c13.z
 #define blur3_max _c13.w
 
+#define mouse     _c14
+#define mouse_x   _c14.x
+#define mouse_y   _c14.y
+#define mouse_z   _c14.z
+#define mouse_w   _c14.w
+#define mouse_pos _c14.xy
+
 #define sampler_FC_main sampler_fc_main
 #define sampler_PC_main sampler_pc_main
 #define sampler_FW_main sampler_fw_main
@@ -149,6 +198,10 @@ uniform float4x3 rot_rand4;
 #define GetBlur1(uv) (tex2D(sampler_blur1,uv).xyz*_c5.x + _c5.y)
 #define GetBlur2(uv) (tex2D(sampler_blur2,uv).xyz*_c5.z + _c5.w)
 #define GetBlur3(uv) (tex2D(sampler_blur3,uv).xyz*_c6.x + _c6.y)
+
+// Spectrum of the left channel (MilkDrop 3), 0..1. The position is 0..1, or a frequency in Hz.
+#define get_fft(pos) (tex2D(sampler_fft, float2(clamp((pos), 0.0, 1.0), 0.5)).x)
+#define get_fft_hz(freq) (tex2D(sampler_fft, float2(clamp((freq) / 24000.0, 0.0, 1.0), 0.5)).x)
 
 #define lum(x) (dot(x,float3(0.32,0.49,0.29)))
 #define tex2d tex2D

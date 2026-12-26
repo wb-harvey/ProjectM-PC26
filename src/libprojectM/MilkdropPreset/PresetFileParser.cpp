@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <functional>
+#include <regex>
 #include <sstream>
 #include <vector>
 
@@ -131,6 +132,10 @@ auto PresetFileParser::GetExpressionCode(const std::string& keyPrefix) const -> 
         }
     }
 
+    // MilkDrop 3 has four variables with a dot in their name, which isn't possible in projectM's expression parser.
+    static const std::regex mouseVariable("\\bmouse\\s*\\.\\s*([xyzw])\\b", std::regex::icase | std::regex::optimize);
+    expression = std::regex_replace(expression, mouseVariable, "pm_mouse_$1");
+
     // Milkdrop reads a dot without any digits as zero.
     auto const isDigitAt = [&expression](size_t pos) {
         return pos < expression.size() && expression[pos] >= '0' && expression[pos] <= '9';
@@ -170,7 +175,7 @@ auto PresetFileParser::GetExpressionCode(const std::string& keyPrefix) const -> 
     return expression;
 }
 
-auto PresetFileParser::GetInt(const std::string& key, int defaultValue) -> int
+auto PresetFileParser::GetInt(const std::string& key, int defaultValue) const -> int
 {
     if (m_presetValues.find(key) != m_presetValues.end())
     {
@@ -186,7 +191,7 @@ auto PresetFileParser::GetInt(const std::string& key, int defaultValue) -> int
     return defaultValue;
 }
 
-auto PresetFileParser::GetFloat(const std::string& key, float defaultValue) -> float
+auto PresetFileParser::GetFloat(const std::string& key, float defaultValue) const -> float
 {
     if (m_presetValues.find(key) != m_presetValues.end())
     {
@@ -202,12 +207,12 @@ auto PresetFileParser::GetFloat(const std::string& key, float defaultValue) -> f
     return defaultValue;
 }
 
-auto PresetFileParser::GetBool(const std::string& key, bool defaultValue) -> bool
+auto PresetFileParser::GetBool(const std::string& key, bool defaultValue) const -> bool
 {
     return GetInt(key, static_cast<int>(defaultValue)) > 0;
 }
 
-auto PresetFileParser::GetString(const std::string& key, const std::string& defaultValue) -> std::string
+auto PresetFileParser::GetString(const std::string& key, const std::string& defaultValue) const -> std::string
 {
     if (m_presetValues.find(key) != m_presetValues.end())
     {

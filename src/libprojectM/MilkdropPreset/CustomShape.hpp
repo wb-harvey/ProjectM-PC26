@@ -43,7 +43,7 @@ public:
     /**
      * @brief Renders the shape.
      */
-    void Draw();
+    void Draw(float opacity = 1.0f);
 
 private:
     struct ShapeVertex {

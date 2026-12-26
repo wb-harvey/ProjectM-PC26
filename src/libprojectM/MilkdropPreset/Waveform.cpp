@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 
 using libprojectM::Renderer::RenderItem;
 
@@ -36,13 +37,15 @@ void Waveform::InitVertexAttrib()
     glBufferData(GL_ARRAY_BUFFER, sizeof(Point) * vertexData.size(), vertexData.data(), GL_STREAM_DRAW);
 }
 
+auto Waveform::ToMode(int mode) -> WaveformMode
+{
+    return static_cast<WaveformMode>(mode % static_cast<int>(WaveformMode::Count));
+}
+
 void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
 {
     // The per-frame code can change the mode and the drawing flags at any time.
-    auto const mode = static_cast<WaveformMode>(static_cast<int>(*presetPerFrameContext.wave_mode) % static_cast<int>(WaveformMode::Count));
-    bool const additive = *presetPerFrameContext.wave_additive != 0.0;
-    bool const useDots = *presetPerFrameContext.wave_usedots != 0.0;
-    bool const thick = *presetPerFrameContext.wave_thick != 0.0;
+    auto const mode = ToMode(static_cast<int>(*presetPerFrameContext.wave_mode));
 
     if (!m_waveformMath || mode != m_mode)
     {
@@ -53,6 +56,89 @@ void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
             return;
         }
     }
+
+    auto smoothedVertices = m_waveformMath->GetVertices(m_presetState, presetPerFrameContext);
+    DrawVertices(presetPerFrameContext, smoothedVertices, m_waveformMath->IsLoop(), Opacity(presetPerFrameContext, m_mode));
+}
+
+void Waveform::DrawMorphed(const PerFrameContext& presetPerFrameContext, int oldMode, float mix)
+{
+    auto const mode = ToMode(static_cast<int>(*presetPerFrameContext.wave_mode));
+    if (mode == ToMode(oldMode))
+    {
+        Draw(presetPerFrameContext);
+        return;
+    }
+
+    if (!m_waveformMath || mode != m_mode)
+    {
+        m_mode = mode;
+        m_waveformMath = Waveforms::Factory::Create(m_mode);
+    }
+    if (!m_oldWaveformMath || ToMode(oldMode) != m_oldMode)
+    {
+        m_oldMode = ToMode(oldMode);
+        m_oldWaveformMath = Waveforms::Factory::Create(m_oldMode);
+    }
+    if (!m_waveformMath || !m_oldWaveformMath)
+    {
+        return;
+    }
+
+    // Both modes can have two separate lines. As in Milkdrop, the points of both are used one after another.
+    auto const join = [](const VertexLists& lines, size_t& firstLineLength) {
+        auto vertices = lines[0];
+        vertices.insert(vertices.end(), lines[1].begin(), lines[1].end());
+        firstLineLength = lines[1].empty() ? vertices.size() : lines[0].size();
+        return vertices;
+    };
+
+    size_t lineBreak{};
+    size_t oldLineBreak{};
+    auto vertices = join(m_waveformMath->GetUnsmoothedVertices(m_presetState, presetPerFrameContext), lineBreak);
+    auto const oldVertices = join(m_oldWaveformMath->GetUnsmoothedVertices(m_presetState, presetPerFrameContext), oldLineBreak);
+    if (vertices.empty() || oldVertices.empty())
+    {
+        return;
+    }
+
+    float const step = static_cast<float>(oldVertices.size() - 1) / static_cast<float>(vertices.size());
+    for (size_t i = 0; i < vertices.size(); i++)
+    {
+        float const position = static_cast<float>(i) * step;
+        auto const index = static_cast<size_t>(position);
+        float const fraction = position - static_cast<float>(index);
+
+        auto oldVertex = oldVertices[index];
+        if (index + 1 == oldLineBreak && oldLineBreak < oldVertices.size())
+        {
+            // Never interpolate from the end of the first to the start of the second line.
+            lineBreak = i + 1;
+        }
+        else if (index + 1 < oldVertices.size())
+        {
+            oldVertex.x += (oldVertices[index + 1].x - oldVertex.x) * fraction;
+            oldVertex.y += (oldVertices[index + 1].y - oldVertex.y) * fraction;
+        }
+
+        vertices[i].x = vertices[i].x * mix + oldVertex.x * (1.0f - mix);
+        vertices[i].y = vertices[i].y * mix + oldVertex.y * (1.0f - mix);
+    }
+
+    auto const breakPosition = vertices.begin() + static_cast<std::ptrdiff_t>(std::min(lineBreak, vertices.size()));
+    VertexLists smoothedVertices;
+    Waveforms::WaveformMath::SmoothWave({vertices.begin(), breakPosition}, smoothedVertices[0]);
+    Waveforms::WaveformMath::SmoothWave({breakPosition, vertices.end()}, smoothedVertices[1]);
+
+    float const opacity = Opacity(presetPerFrameContext, m_mode) * mix + Opacity(presetPerFrameContext, m_oldMode) * (1.0f - mix);
+    DrawVertices(presetPerFrameContext, smoothedVertices, false, opacity);
+}
+
+void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, VertexLists& smoothedVertices, bool isLoop, float opacity)
+{
+    bool const additive = *presetPerFrameContext.wave_additive != 0.0;
+    bool const useDots = *presetPerFrameContext.wave_usedots != 0.0;
+    bool const thick = *presetPerFrameContext.wave_thick != 0.0;
 
 #ifndef USE_GLES
     glDisable(GL_LINE_SMOOTH);
@@ -77,7 +163,7 @@ void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
 
-    auto smoothedVertices = m_waveformMath->GetVertices(m_presetState, presetPerFrameContext);
+    SetColor(presetPerFrameContext, opacity);
 
     for (auto& smoothedWave : smoothedVertices)
     {
@@ -86,16 +172,13 @@ void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
             continue;
         }
 
-        m_tempAlpha = static_cast<float>(*presetPerFrameContext.wave_a);
-        MaximizeColors(presetPerFrameContext);
-
         // Always draw "thick" dots.
         const auto iterations = thick || useDots ? 4 : 1;
 
         const auto incrementX = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
         const auto incrementY = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
 
-        GLuint drawType = useDots ? GL_POINTS : (m_waveformMath->IsLoop() ? GL_LINE_LOOP : GL_LINE_STRIP);
+        GLuint drawType = useDots ? GL_POINTS : (isLoop ? GL_LINE_LOOP : GL_LINE_STRIP);
 
         // If thick outline is used, draw the shape four times with slight offsets
         // (top left, top right, bottom right, bottom left).
@@ -148,7 +231,7 @@ void Waveform::Draw(const PerFrameContext& presetPerFrameContext)
     Renderer::Shader::Unbind();
 }
 
-void Waveform::ModulateOpacityByVolume()
+auto Waveform::ModulateOpacityByVolume(float opacity) const -> float
 {
     //modulate volume by opacity
     //
@@ -161,49 +244,44 @@ void Waveform::ModulateOpacityByVolume()
     float const volume = m_presetState.audioData.vol - m_presetState.modWaveAlphaStart;
     if (std::fabs(range) < 0.0001f)
     {
-        m_tempAlpha = (volume > 0.0f && m_tempAlpha > 0.0f) ? 1.0f : 0.0f;
+        return (volume > 0.0f && opacity > 0.0f) ? 1.0f : 0.0f;
     }
-    else
-    {
-        m_tempAlpha *= volume / range;
-    }
+
+    return opacity * volume / range;
 }
 
-void Waveform::MaximizeColors(const PerFrameContext& presetPerFrameContext)
+auto Waveform::Opacity(const PerFrameContext& presetPerFrameContext, WaveformMode mode) const -> float
+{
+    auto opacity = static_cast<float>(*presetPerFrameContext.wave_a);
+
+    // Milkdrop's code reduces the opacity of modes 2, 3 and 5 only if the canvas is exactly 256, 512, 1024 or
+    // 2048 pixels wide. The canvas has the size of the window, so in practice the opacity is used as it is.
+    if (mode == WaveformMode::XYOscillationSpiral)
+    {
+        opacity *= 1.25f;
+    }
+    else if (mode == WaveformMode::CenteredSpiroVolume)
+    {
+        opacity *= 1.3f;
+        // Milkdrop uses the absolute treble level here, which is well above 1 with most music.
+        // The relative level is the lower limit, so the wave stays visible if there's hardly any treble.
+        opacity *= std::pow(std::max(m_presetState.audioData.trebAbsolute, m_presetState.audioData.treb), 2.0f);
+    }
+
+    if (m_presetState.modWaveAlphaByvolume)
+    {
+        opacity = ModulateOpacityByVolume(opacity);
+    }
+
+    return std::min(std::max(opacity, 0.0f), 1.0f);
+}
+
+void Waveform::SetColor(const PerFrameContext& presetPerFrameContext, float opacity)
 {
     //wave color brightening
     //
     //forces max color value to 1.0 and scales
     // the rest accordingly
-    // Milkdrop's code reduces the opacity of modes 2, 3 and 5 only if the canvas is exactly 256, 512, 1024 or
-    // 2048 pixels wide. The canvas has the size of the window, so in practice the opacity is used as it is.
-    if (m_mode == WaveformMode::XYOscillationSpiral)
-    {
-        m_tempAlpha *= 1.25f;
-    }
-    else if (m_mode == WaveformMode::CenteredSpiroVolume)
-    {
-        m_tempAlpha *= 1.3f;
-        // Milkdrop uses the absolute treble level here, which is well above 1 with most music.
-        // The relative level is the lower limit, so the wave stays visible if there's hardly any treble.
-        m_tempAlpha *= std::pow(std::max(m_presetState.audioData.trebAbsolute, m_presetState.audioData.treb), 2.0f);
-    }
-
-    if (m_presetState.modWaveAlphaByvolume)
-    {
-        ModulateOpacityByVolume();
-    }
-
-    if (m_tempAlpha < 0.0f)
-    {
-        m_tempAlpha = 0.0f;
-    }
-
-    if (m_tempAlpha > 1.0f)
-    {
-        m_tempAlpha = 1.0f;
-    }
-
     float waveR{std::min(std::max(static_cast<float>(*presetPerFrameContext.wave_r), 0.0f), 1.0f)};
     float waveG{std::min(std::max(static_cast<float>(*presetPerFrameContext.wave_g), 0.0f), 1.0f)};
     float waveB{std::min(std::max(static_cast<float>(*presetPerFrameContext.wave_b), 0.0f), 1.0f)};
@@ -229,7 +307,7 @@ void Waveform::MaximizeColors(const PerFrameContext& presetPerFrameContext)
         }
     }
 
-    glVertexAttrib4f(1, waveR, waveG, waveB, m_tempAlpha);
+    glVertexAttrib4f(1, waveR, waveG, waveB, opacity);
 }
 
 } // namespace MilkdropPreset

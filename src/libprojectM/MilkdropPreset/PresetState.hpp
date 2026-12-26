@@ -8,6 +8,7 @@
 #include "Constants.hpp"
 
 #include "BlurTexture.hpp"
+#include "SpectrumTexture.hpp"
 
 #include <Audio/FrameAudioData.hpp>
 
@@ -119,6 +120,8 @@ public:
     BlendableFloat blur2Max{1.0f};
     BlendableFloat blur3Max{1.0f};
     BlendableFloat blur1EdgeDarken{0.25f};
+    float fftAttack{0.5f}; //!< How fast rising bars of the spectrum are followed in get_fft(), MilkDrop 3 only.
+    float fftDecay{0.7f};  //!< How slowly bars of the spectrum fall in get_fft(), MilkDrop 3 only.
 
     int presetVersion{100};        //!< Value of MILKDROP_PRESET_VERSION in preset files.
     int warpShaderVersion{2};      //!< PSVERSION or PSVERSION_WARP.
@@ -152,6 +155,7 @@ public:
 
     std::weak_ptr<Renderer::Texture> mainTexture; //!< A weak reference to the main texture in the preset framebuffer.
     BlurTexture blurTexture;                      //!< The blur textures used in this preset. Contents depend on the shader code using GetBlurX().
+    SpectrumTexture spectrumTexture;              //!< The audio spectrum, only used by shaders with get_fft().
 
     std::map<int, Renderer::TextureSamplerDescriptor> randomTextureDescriptors; //!< Descriptors for random texture IDs. Should be the same across both warp and comp shaders.
 

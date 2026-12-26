@@ -100,6 +100,17 @@ void MilkdropShader::LoadTexturesAndCompile(PresetState& presetState)
             continue;
         }
 
+        // The spectrum is updated in every frame and belongs to the preset, too.
+        if (lowerCaseName == "fft")
+        {
+            presetState.spectrumTexture.Require();
+            m_textureSamplerDescriptors.emplace_back(presetState.spectrumTexture.Texture(),
+                                                     presetState.spectrumTexture.Sampler(),
+                                                     name,
+                                                     name);
+            continue;
+        }
+
         // Random textures need special treatment.
         if (lowerCaseName.length() >= 6 &&
             lowerCaseName.substr(0, 4) == "rand" && std::isdigit(lowerCaseName.at(4), loc) && std::isdigit(lowerCaseName.at(5), loc))
@@ -237,7 +248,12 @@ void MilkdropShader::LoadVariables(const PresetState& presetState, const PerFram
                                        blurMax[1],
                                        blurMin[2],
                                        blurMax[2]});
-
+    // In shaders, 0 is the top of the image. In equations, it's the bottom.
+    auto const& mouse = presetState.renderContext;
+    m_shader.SetUniformFloat4("_c14", {mouse.mouseX,
+                                       mouse.mouseY < 0.0f ? -1.0f : 1.0f - mouse.mouseY,
+                                       mouse.mouseDown ? 1.0f : 0.0f,
+                                       mouse.mouseReleased ? 1.0f : 0.0f});
 
     std::array<glm::mat4, 24> tempMatrices{};
 
@@ -294,7 +310,7 @@ void MilkdropShader::LoadVariables(const PresetState& presetState, const PerFram
     m_shader.SetUniformMat3x4("rot_rand3", tempMatrices[22]);
     m_shader.SetUniformMat3x4("rot_rand4", tempMatrices[23]);
 
-    // set program uniform "_q[a-h]" values (_qa.x, _qa.y, _qa.z, _qa.w, _qb.x, _qb.y ... ) alias q[1-32]
+    // set program uniform "_q[a-p]" values (_qa.x, _qa.y, _qa.z, _qa.w, _qb.x, _qb.y ... ) alias q[1-64]
     for (int i = 0; i < QVarCount; i += 4)
     {
         std::string varName = "_q";
@@ -412,7 +428,7 @@ void PS(float4 _vDiffuse : COLOR,
     found = program.rfind('}');
     if (found != std::string::npos)
     {
-        program.replace(int(found), 1, "_return_value = float4(ret.xyz, 1.0);\n"
+        program.replace(int(found), 1, "_return_value = float4(ret.xyz, _vDiffuse.w);\n"
                                        "}\n");
     }
     else
@@ -526,6 +542,15 @@ void MilkdropShader::GetReferencedSamplers(const std::string& program)
         found = stripped.find("sampler_", found);
     }
 
+    // MilkDrop also accepts samplers without the "sampler_" prefix. The whole name is the name of the texture then.
+    static const std::regex plainSampler("\\bsampler(2D|3D)?\\s+(?!sampler_)([A-Za-z_]\\w*)\\s*(?=[;=])", std::regex::optimize);
+    m_plainSamplerNames.clear();
+    for (std::sregex_iterator match(stripped.begin(), stripped.end(), plainSampler); match != std::sregex_iterator(); ++match)
+    {
+        m_plainSamplerNames.insert((*match)[2].str());
+        m_samplerNames.insert((*match)[2].str());
+    }
+
     // Also search for texsize usage, some presets don't reference the sampler.
     found = stripped.find("texsize_", 0);
     while (found != std::string::npos)
@@ -567,6 +592,11 @@ void MilkdropShader::GetReferencedSamplers(const std::string& program)
             }
             samplerName++;
         }
+    }
+
+    if (stripped.find("get_fft") != std::string::npos)
+    {
+        m_samplerNames.insert("fft");
     }
 
     if (stripped.find("GetBlur3") != std::string::npos)
@@ -619,6 +649,12 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
     while (std::regex_search(sourcePreprocessed, matches, std::regex("float4\\s+texsize_.*")))
     {
         sourcePreprocessed.replace(matches.position(), matches.length(), "");
+    }
+
+    // Add the missing prefix to all other samplers.
+    for (const auto& name : m_plainSamplerNames)
+    {
+        sourcePreprocessed = std::regex_replace(sourcePreprocessed, std::regex("\\b" + name + "\\b"), "sampler_" + name);
     }
 
     // Collect unique samplers and texsize uniforms

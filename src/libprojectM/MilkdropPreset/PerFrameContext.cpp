@@ -106,6 +106,10 @@ void PerFrameContext::RegisterBuiltinVariables()
     REG_VAR(pixelsy);
     REG_VAR(aspectx);
     REG_VAR(aspecty);
+    REG_VAR(pm_mouse_x);
+    REG_VAR(pm_mouse_y);
+    REG_VAR(pm_mouse_z);
+    REG_VAR(pm_mouse_w);
     REG_VAR(blur1_min);
     REG_VAR(blur2_min);
     REG_VAR(blur3_min);
@@ -222,6 +226,10 @@ void PerFrameContext::LoadStateVariables(PresetState& state)
     *pixelsy = static_cast<PRJM_EVAL_F>(state.renderContext.viewportSizeY);
     *aspectx = static_cast<PRJM_EVAL_F>(state.renderContext.invAspectX);
     *aspecty = static_cast<PRJM_EVAL_F>(state.renderContext.invAspectY);
+    *pm_mouse_x = static_cast<PRJM_EVAL_F>(state.renderContext.mouseX);
+    *pm_mouse_y = static_cast<PRJM_EVAL_F>(state.renderContext.mouseY);
+    *pm_mouse_z = state.renderContext.mouseDown ? 1.0 : 0.0;
+    *pm_mouse_w = state.renderContext.mouseReleased ? 1.0 : 0.0;
     *blur1_min = static_cast<PRJM_EVAL_F>(state.blur1Min);
     *blur2_min = static_cast<PRJM_EVAL_F>(state.blur2Min);
     *blur3_min = static_cast<PRJM_EVAL_F>(state.blur3Min);

@@ -72,7 +72,7 @@ void CustomWaveform::CompileCodeAndRunInitExpressions(const PerFrameContext& pre
     m_perPointContext.CompilePerPointCode(m_presetState.customWavePerPointCode[m_index], *this);
 }
 
-void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext)
+void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float opacity)
 {
     static_assert(libprojectM::Audio::WaveformSamples <= WaveformMaxPoints, "WaveformMaxPoints is larger than WaveformSamples");
     static_assert(libprojectM::Audio::SpectrumSamples <= WaveformMaxPoints, "WaveformMaxPoints is larger than SpectrumSamples");
@@ -173,7 +173,7 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext)
         pointsTransformed[sample].r = Renderer::color_modulo(*m_perPointContext.r);
         pointsTransformed[sample].g = Renderer::color_modulo(*m_perPointContext.g);
         pointsTransformed[sample].b = Renderer::color_modulo(*m_perPointContext.b);
-        pointsTransformed[sample].a = Renderer::color_modulo(*m_perPointContext.a);
+        pointsTransformed[sample].a = Renderer::color_modulo(*m_perPointContext.a * opacity);
     }
 
     std::vector<ColoredPoint> pointsSmoothed(sampleCount * 2);

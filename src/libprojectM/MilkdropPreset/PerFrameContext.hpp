@@ -133,6 +133,10 @@ public:
     PRJM_EVAL_F* pixelsy{};
     PRJM_EVAL_F* aspectx{};
     PRJM_EVAL_F* aspecty{};
+    PRJM_EVAL_F* pm_mouse_x{};
+    PRJM_EVAL_F* pm_mouse_y{};
+    PRJM_EVAL_F* pm_mouse_z{};
+    PRJM_EVAL_F* pm_mouse_w{};
     PRJM_EVAL_F* blur1_min{};
     PRJM_EVAL_F* blur2_min{};
     PRJM_EVAL_F* blur3_min{};
