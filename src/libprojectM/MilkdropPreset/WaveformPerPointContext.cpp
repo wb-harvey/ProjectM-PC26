@@ -1,7 +1,6 @@
 #include "WaveformPerPointContext.hpp"
 
 #include "CustomWaveform.hpp"
-#include "MilkdropPresetExceptions.hpp"
 #include "PerFrameContext.hpp"
 
 #ifdef MILKDROP_PRESET_DEBUG
@@ -104,7 +103,7 @@ void WaveformPerPointContext::CompilePerPointCode(const std::string& perPointCod
             std::cerr << "[Preset] Could not compile custom wave " << waveform.m_index << " per-point code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
         }
 #endif
-        throw MilkdropCompileException("Could not compile custom wave " + std::to_string(waveform.m_index) + " per-point code");
+        // As in Milkdrop, only this block of code is left out. The preset still runs.
     }
 }
 

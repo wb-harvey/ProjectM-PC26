@@ -105,6 +105,71 @@ auto PresetFileParser::GetCode(const std::string& keyPrefix) const -> std::strin
     return codeStr;
 }
 
+auto PresetFileParser::GetExpressionCode(const std::string& keyPrefix) const -> std::string
+{
+    auto const code = GetCode(keyPrefix);
+
+    std::string expression;
+    expression.reserve(code.size());
+
+    bool inComment{false};
+    for (size_t pos{0}; pos < code.size(); ++pos)
+    {
+        auto const isLineEnd = code[pos] == '\n';
+
+        if (inComment)
+        {
+            inComment = !isLineEnd;
+        }
+        else if (code.compare(pos, 2, "//") == 0 || code.compare(pos, 2, "\\\\") == 0)
+        {
+            inComment = true;
+        }
+        else if (!isLineEnd)
+        {
+            expression.push_back(code[pos]);
+        }
+    }
+
+    // Milkdrop reads a dot without any digits as zero.
+    auto const isDigitAt = [&expression](size_t pos) {
+        return pos < expression.size() && expression[pos] >= '0' && expression[pos] <= '9';
+    };
+    for (size_t pos{expression.find('.')}; pos != std::string::npos; pos = expression.find('.', pos + 1))
+    {
+        if (!isDigitAt(pos + 1) && (pos == 0 || !isDigitAt(pos - 1)))
+        {
+            expression.insert(pos + 1, 1, '0');
+        }
+    }
+
+    // Inside parentheses, Milkdrop ignores a semicolon in front of an operator: "(a; * b)" is "(a * b)".
+    int depth{0};
+    for (size_t pos{0}; pos < expression.size(); ++pos)
+    {
+        if (expression[pos] == '(')
+        {
+            ++depth;
+        }
+        else if (expression[pos] == ')')
+        {
+            depth = std::max(0, depth - 1);
+        }
+        else if (expression[pos] == ';' && depth > 0)
+        {
+            auto const next = expression.find_first_not_of("; \t", pos);
+            if (next != std::string::npos &&
+                std::string("+-*/%^&|<>=").find(expression[next]) != std::string::npos &&
+                expression.compare(next, 2, "/*") != 0)
+            {
+                expression[pos] = ' ';
+            }
+        }
+    }
+
+    return expression;
+}
+
 auto PresetFileParser::GetInt(const std::string& key, int defaultValue) -> int
 {
     if (m_presetValues.find(key) != m_presetValues.end())

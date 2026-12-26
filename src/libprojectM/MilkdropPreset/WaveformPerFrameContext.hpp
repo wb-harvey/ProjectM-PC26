@@ -35,7 +35,6 @@ public:
 
     /**
      * @brief Compiles and runs the preset init code.
-     * @throws MilkdropCompileException Thrown if the custom wave init code couldn't be compiled.
      * @param perFrameInitCode The init code.
      * @param waveform The waveform this context belongs to.
      */
@@ -43,7 +42,6 @@ public:
 
     /**
      * @brief Compiles the per-frame code and stores the code handle in the class.
-     * @throws MilkdropCompileException Thrown if the custom wave per-frame code couldn't be compiled.
      * @param perFrameCode The code to compile.
      * @param waveform The waveform this context belongs to.
      */

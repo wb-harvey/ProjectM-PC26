@@ -1,6 +1,5 @@
 #include "PerFrameContext.hpp"
 
-#include "MilkdropPresetExceptions.hpp"
 
 #ifdef MILKDROP_PRESET_DEBUG
 #include <iostream>
@@ -135,7 +134,8 @@ void PerFrameContext::EvaluateInitCode(PresetState& state)
             std::cerr << "[Preset] Could not compile per-frame INIT code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
         }
 #endif
-        throw MilkdropCompileException("Could not compile per-frame init code");
+        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        return;
     }
 
     projectm_eval_code_execute(initCode);
@@ -250,7 +250,7 @@ void PerFrameContext::CompilePerFrameCode(const std::string& perFrameCode)
             std::cerr << "[Preset] Could not compile per-frame code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
         }
 #endif
-        throw MilkdropCompileException("Could not compile per-frame code");
+        // As in Milkdrop, only this block of code is left out. The preset still runs.
     }
 }
 

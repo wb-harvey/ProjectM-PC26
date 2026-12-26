@@ -124,6 +124,25 @@ TEST(PresetFileParser, GetCodeMultilineComment)
     EXPECT_EQ(code, "r = 1.0; /* Comment...\ng = 1.0;\n... ends here */b = 1.0;\n");
 }
 
+TEST(PresetFileParser, GetExpressionCode)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    EXPECT_EQ(parser.GetExpressionCode("per_frame_"), "r=1.0;g=1.0;b=1.0;");
+    EXPECT_EQ(parser.GetExpressionCode("no_such_code_"), "");
+
+    // Comments are removed, and words split across two lines are joined again.
+    EXPECT_EQ(parser.GetExpressionCode("per_frame_trim_"), "  r = 1.0; g = 1.0;                   b =           1.0;");
+    EXPECT_EQ(parser.GetExpressionCode("split_"), "k1 = is_beat*equal(index%2,0);");
+
+    // A dot without any digits is a zero.
+    EXPECT_EQ(parser.GetExpressionCode("lone_dot_"), "y=if(c,.0-.4,1.);z=.0+.5;");
+
+    // A semicolon in front of an operator is ignored inside parentheses only.
+    EXPECT_EQ(parser.GetExpressionCode("semicolon_"), "x=if(1,a=b  * (c);; d=1;,0);-y;");
+}
+
 TEST(PresetFileParser, GetCodeShaderSyntax)
 {
     PresetFileParser parser;

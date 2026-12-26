@@ -48,7 +48,6 @@ public:
 
     /**
      * @brief Compiles the per-pixel code and stores the code handle in the class.
-     * @throws MilkdropCompileException Thrown if the per-pixel code couldn't be compiled.
      * @param perPixelCode The code to compile.
      */
     void CompilePerPixelCode(const std::string& perPixelCode);

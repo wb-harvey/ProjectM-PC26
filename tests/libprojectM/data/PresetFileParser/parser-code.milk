@@ -24,6 +24,18 @@ per_frame_trim_4=               // Empty line with comment
 per_frame_trim_5=    b = \\Continued line with backslash comment
 per_frame_trim_6=          1.0;
 
+// A name split across two lines
+split_1=k1 = is_// comment
+split_2=beat*equal(index%2,0);
+
+// Dots without digits
+lone_dot_1=y=if(c,.-.4,1.);
+lone_dot_2=z=.+.5;
+
+// Semicolons in front of an operator
+semicolon_1=x=if(1,a=b;;* (c);;
+semicolon_2= d=1;,0);-y;
+
 // Comment spanning multiple lines, starting/ending at arbitrary positions
 multiline_comment_1=r = 1.0; /* Comment...
 multiline_comment_2=g = 1.0;

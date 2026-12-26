@@ -1,7 +1,6 @@
 #include "WaveformPerFrameContext.hpp"
 
 #include "CustomWaveform.hpp"
-#include "MilkdropPresetExceptions.hpp"
 #include "PerFrameContext.hpp"
 
 #ifdef MILKDROP_PRESET_DEBUG
@@ -116,7 +115,8 @@ void WaveformPerFrameContext::EvaluateInitCode(const std::string& perFrameInitCo
             std::cerr << "[Preset] Could not compile custom wave " << waveform.m_index << " per-frame INIT code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
         }
 #endif
-        throw MilkdropCompileException("Could not compile custom wave " + std::to_string(waveform.m_index) + " per-frame init code");
+        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        return;
     }
 
     projectm_eval_code_execute(initCode);
@@ -143,7 +143,7 @@ void WaveformPerFrameContext::CompilePerFrameCode(const std::string& perFrameCod
             std::cerr << "[Preset] Could not compile custom wave " << waveform.m_index << " per-frame code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
         }
 #endif
-        throw MilkdropCompileException("Could not compile custom wave " + std::to_string(waveform.m_index) + " per-frame code");
+        // As in Milkdrop, only this block of code is left out. The preset still runs.
     }
 }
 

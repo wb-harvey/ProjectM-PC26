@@ -1,7 +1,6 @@
 #include "ShapePerFrameContext.hpp"
 
 #include "CustomShape.hpp"
-#include "MilkdropPresetExceptions.hpp"
 #include "PerFrameContext.hpp"
 
 #ifdef MILKDROP_PRESET_DEBUG
@@ -155,7 +154,8 @@ void ShapePerFrameContext::EvaluateInitCode(const std::string& perFrameInitCode,
             std::cerr << "[Preset] Could not compile custom shape " << shape.m_index << " per-frame INIT code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
         }
 #endif
-        throw MilkdropCompileException("Could not compile custom shape " + std::to_string(shape.m_index) + " per-frame init code");
+        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        return;
     }
 
     projectm_eval_code_execute(initCode);
@@ -182,7 +182,7 @@ void ShapePerFrameContext::CompilePerFrameCode(const std::string& perFrameCode,
             std::cerr << "[Preset] Could not compile custom shape " << shape.m_index << " per-frame code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
         }
 #endif
-        throw MilkdropCompileException("Could not compile custom shape " + std::to_string(shape.m_index) + " per-frame code");
+        // As in Milkdrop, only this block of code is left out. The preset still runs.
     }
 }
 

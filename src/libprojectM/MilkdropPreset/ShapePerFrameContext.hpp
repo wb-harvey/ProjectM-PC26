@@ -41,7 +41,6 @@ public:
 
     /**
      * @brief Compiles and runs the preset init code.
-     * @throws MilkdropCompileException Thrown if one of the custom shape init code couldn't be compiled.
      * @param perFrameInitCode The init code.
      * @param shape The shape this context belongs to.
      */
@@ -49,7 +48,6 @@ public:
 
     /**
      * @brief Compiles the per-frame code and stores the code handle in the class.
-     * @throws MilkdropCompileException Thrown if one of the per-frame code couldn't be compiled.
      * @param perFrameCode The code to compile.
      * @param shape The shape this context belongs to.
      */
