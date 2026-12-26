@@ -69,6 +69,15 @@ add_library(projectM
         $<TARGET_OBJECTS:projectM::Eval>
         )
 
+if(WIN32 AND BUILD_SHARED_LIBS)
+    set(VERSION_RC_DESCRIPTION "ProjectM-PC26 music visualization library")
+    configure_file("${PROJECTM_SOURCE_DIR}/cmake/version.rc.in" "${CMAKE_CURRENT_BINARY_DIR}/projectM.rc" @ONLY)
+    target_sources(projectM
+            PRIVATE
+            "${CMAKE_CURRENT_BINARY_DIR}/projectM.rc"
+            )
+endif()
+
 target_include_directories(projectM
         PUBLIC
         "$<INSTALL_INTERFACE:${PROJECTM_INCLUDE_DIR}>"

@@ -39,6 +39,15 @@ add_library(projectM_playlist
         $<TARGET_OBJECTS:projectM_playlist_main>
         )
 
+if(WIN32 AND BUILD_SHARED_LIBS)
+    set(VERSION_RC_DESCRIPTION "ProjectM-PC26 playlist library")
+    configure_file("${PROJECTM_SOURCE_DIR}/cmake/version.rc.in" "${CMAKE_CURRENT_BINARY_DIR}/projectM_playlist.rc" @ONLY)
+    target_sources(projectM_playlist
+            PRIVATE
+            "${CMAKE_CURRENT_BINARY_DIR}/projectM_playlist.rc"
+            )
+endif()
+
 set_target_properties(projectM_playlist PROPERTIES
         VERSION "${PROJECTM_LIB_VERSION}"
         SOVERSION "${PROJECTM_SO_VERSION}"

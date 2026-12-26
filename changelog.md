@@ -1,0 +1,91 @@
+# Changelog
+
+Changes in ProjectM-PC26 compared with libprojectM 4.1.8. For the reasons behind the fork, see
+[readme.txt](readme.txt).
+
+The fork has its own version numbers since 4.8.11. The number stays in the 4.x range, because the
+programming interface is that of libprojectM 4 and the library file is named `projectM-4.dll`.
+
+## 4.8.11 (2026-12-25)
+
+The first version with its own number. `projectm_get_version_string()` returns `4.8.11`.
+
+### Fixed: presets that did not load
+
+67 of 9,795 test presets were refused because of their equations. All of them load now.
+
+- Code lines are joined without a line break, so a name or number split over two lines is read as one.
+- Comments starting with `//` or `\\` are removed before the lines are joined.
+- A dot without digits is read as 0.
+- A semicolon in front of an operator inside parentheses is ignored: `(a; * b)` is `(a * b)`.
+- An equation block that still contains an error is left out. The rest of the preset runs, as in MilkDrop.
+
+### Fixed: shaders that did not compile
+
+158 test presets had a shader that MilkDrop accepts and projectM did not. All of them compile now.
+
+- `sampler_state { ... }` blocks are removed completely.
+- Random textures work when the warp and composite shaders use different names for the same slot, and a missing random
+  texture is replaced by a placeholder.
+- Operators after a constructor in parentheses, nested `? :` expressions and casts are read in the right order.
+- Macros keep neighboring words apart, and macros containing whole statements work.
+- Names that are reserved in GLSL but not in HLSL can be used for variables, such as `sample` and `noise1`.
+- Arrays of vectors can be filled from a flat list of values.
+- `saturate()` accepts a comparison result.
+- Functions that do not return a value on every path are accepted.
+
+### Fixed: shaders that compiled but drew a different picture
+
+- `%` and `fmod()` return the sign of the first operand.
+- `pow()` with an odd whole number as constant exponent keeps the sign of the base.
+- `acos()` and `asin()` outside of -1 to 1 return the values Direct3D 9 gives.
+- A cast is no longer skipped when its type differs from the type needed.
+- Assigning a value to one component of a built-in variable keeps the other components, and helper functions see the new
+  value.
+- A comma list in parentheses returns its last value.
+- A minus sign in front of a comparison is ignored, as Microsoft's Direct3D 9 compiler does.
+
+### Added
+
+- The version number is shown in the Windows properties of the DLL files.
+- Unit tests for the equation and shader fixes.
+- `readme.txt` and this changelog.
+
+## Before 4.8.11 (2026-12-25)
+
+These builds still reported version 4.1.8.
+
+### Fixed
+
+- **Shader arithmetic:** division by zero, `normalize(0)` and `pow(x, 0)` follow Direct3D 9. (`9fb3ea003`)
+- **Textured shapes:** the main texture is filtered linearly and its alpha is ignored. (`9fb3ea003`)
+- **Waveforms:** modes 2, 3 and 5 no longer lose opacity with the canvas size, mode 1 has 1.25 times the opacity, mode 3
+  uses the absolute treble, volume modulation scales the opacity, and the last pixel of each line is drawn.
+  (`9fb3ea003`)
+- **Pixel alignment:** drawing is aligned to Direct3D 9 pixel centers, the first blur pass is centered, and the final
+  composite has no texel offset. (`9fb3ea003`)
+- **Colors:** hue shading is only as strong as `fShader`; border, motion vector and shape border colors wrap around.
+  (`9fb3ea003`)
+- **Blur:** the blur textures are made from the finished current frame instead of the previous one. Presets that feed the
+  blur back into the image stayed black or lost their lines. (`b1bf2ab28`)
+- **Final image:** without a composite shader, per-frame changes to `gamma`, `echo_zoom`, `echo_alpha`, `echo_orient`,
+  `brighten`, `darken`, `solarize` and `invert` are used. (`95371687f`)
+- **Basic waveform:** per-frame changes to `wave_mode`, `wave_usedots`, `wave_thick` and `wave_additive` are used.
+  (`95371687f`)
+- **3D noise:** the high quality noise volume is smoothed across whole slices. Most of it was raw noise before.
+  (`06f0df6d0`)
+
+### Added
+
+- The shader functions `all`, `sinh`, `cosh` and `tanh`. (`9fb3ea003`)
+- `build-windows.ps1`, which builds the 64-bit and 32-bit libraries. (`9fb3ea003`)
+
+### Changed
+
+- **Speed:** a thick shape outline is drawn in one call instead of four. In a preset with 2,048 shapes, the time per frame
+  went from 70 to 34 ms with the same picture. (`10eedb66f`)
+- **GitHub builds:** the Windows builds no longer include the Boost variants. (`ddba592e9`)
+
+## Starting point
+
+- libprojectM 4.1.8, unchanged, from <https://github.com/projectM-visualizer/projectm>.

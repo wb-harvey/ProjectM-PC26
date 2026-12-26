@@ -50,9 +50,10 @@ if(ENABLE_DEBUG_POSTFIX)
     set(CMAKE_DEBUG_POSTFIX "d" CACHE STRING "Output file debug postfix. Default is \"d\".")
 endif()
 
+# ProjectM-PC26 has its own version number. It is based on libprojectM 4.1.8.
 project(libprojectM
         LANGUAGES C CXX
-        VERSION 4.1.8
+        VERSION 4.8.11
         )
 
 # The API (SO) version for the shared library. Should be incremented whenever the binary interface changes
@@ -61,7 +62,9 @@ project(libprojectM
 set(PROJECTM_SO_VERSION "4")
 
 # Base filename of all installed libraries. Also used as package name in pkgconfig.
-set(PROJECTM_LIBRARY_BASE_OUTPUT_NAME "projectM-${PROJECT_VERSION_MAJOR}")
+# Uses the API version, not the version of the fork: the interface is still the one of libprojectM 4, so applications
+# find the library under the same name.
+set(PROJECTM_LIBRARY_BASE_OUTPUT_NAME "projectM-${PROJECTM_SO_VERSION}")
 
 # The actual (full) library version of projectM
 set(PROJECTM_LIB_VERSION "${CMAKE_PROJECT_VERSION}")

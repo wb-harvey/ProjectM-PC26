@@ -2,9 +2,10 @@
 
 Fork of ProjectM to support .Milk and .Milk2 files
 
-Based on libprojectM 4.1.8. Changed in December 2026: many presets that stayed black in projectM now draw like they
-do in MilkDrop (shader arithmetic, textured shapes, waveforms, blur, 3D noise, pixel alignment and colors). Support for .milk2
-files is planned and not included yet. On Windows, build with `build-windows.ps1`.
+Version 4.8.11, based on libprojectM 4.1.8. Changed in December 2026: many presets that stayed black in projectM now
+draw like they do in MilkDrop (reading of equations, shader arithmetic, textured shapes, waveforms, blur, 3D noise,
+pixel alignment and colors). Support for .milk2 files is planned and not included yet. On Windows, build with
+`build-windows.ps1`. See [readme.txt](readme.txt) for the differences and [changelog.md](changelog.md) for the changes.
 
 The original projectM README follows.
 
