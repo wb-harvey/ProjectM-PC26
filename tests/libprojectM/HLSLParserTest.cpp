@@ -373,3 +373,72 @@ TEST(HLSLParser, DivisionByMinusOne)
     EXPECT_TRUE(Contains(Translate("", "int i = uv.x; c = i % -1;"), "(0 * (i))"));
     EXPECT_FALSE(Contains(Translate("", "c = uv.x / -1;"), "(-("));
 }
+
+TEST(HLSLParser, LoopVariableAfterTheLoop)
+{
+    // Shader model 3 keeps the variable until the end of the surrounding block.
+    auto const used = Translate("", "for (int i = 0; i < 3; i++) { c += uv.x; } c *= i;");
+    EXPECT_FALSE(Contains(used, "error"));
+    EXPECT_TRUE(Contains(used, "for (; "));
+
+    // Not used afterwards: nothing changes.
+    EXPECT_TRUE(Contains(Translate("", "for (int i = 0; i < 3; i++) { c += i; }"), "for (int i = "));
+
+    // The most recent variable counts, not the one hidden by the loop.
+    auto const hidden = Translate("", "float i = 5; for (int i = 0; i < 3; i++) { c += i; } c *= i;");
+    EXPECT_TRUE(Contains(hidden, "i_loop1 < 3"));
+    EXPECT_TRUE(Contains(hidden, "i_loop1)"));
+
+    // Two loops, both used later.
+    auto const twice = Translate("", "for (int i = 0; i < 3; i++) { c += 1; } c *= i; for (int i = 0; i < 4; i++) { c += 1; } c *= i;");
+    EXPECT_FALSE(Contains(twice, "error"));
+    EXPECT_TRUE(Contains(twice, "i_loop1 < 4"));
+
+    // Outside of the surrounding block, the variable is gone.
+    EXPECT_TRUE(Contains(Translate("", "{ for (int i = 0; i < 3; i++) { c += 1; } } c *= i;"), "error"));
+}
+
+TEST(HLSLParser, ComparisonOfDifferentTypes)
+{
+    EXPECT_TRUE(Contains(Translate("", "float3 v = uv.xyx; c = dot((v > 0.5) > 0, 1);"), "greaterThan(ivec3 (greaterThan("));
+    EXPECT_TRUE(Contains(Translate("", "int3 k = uv.xyx * 9; c = dot(k > 0.5, 1);"), "greaterThan(vec3 (k), vec3 ("));
+    EXPECT_TRUE(Contains(Translate("", "float3 v = uv.xyx; c = dot(v > uv, 1);"), "greaterThan(vec2 (v), uv)"));
+}
+
+TEST(HLSLParser, RowAssignment)
+{
+    auto const result = Translate("", "float2x2 m; m[0] = uv; m[1] = 1; m[1] *= 2; c = m[0].x;");
+    EXPECT_FALSE(Contains(result, "error"));
+    EXPECT_TRUE(Contains(result, "set_matrix_row0(m, 0, uv)"));
+    EXPECT_FALSE(Contains(result, "matrix_row0(m,0) ="));
+}
+
+TEST(HLSLParser, ArrayFilledWithVectors)
+{
+    auto const result = Translate("", "float a[4] = {uv, uv * 2}; c = a[3];");
+    EXPECT_TRUE(Contains(result, "float(uv.x), float(uv.y), float("));
+}
+
+TEST(HLSLParser, ModuloAssignment)
+{
+    EXPECT_TRUE(Contains(Translate("", "float2 v = uv; v %= 0.5; c = v.x;"), "(v = fmod_dx0(v, vec2 ("));
+    EXPECT_TRUE(Contains(Translate("", "int i = 7; i %= 4; c = i;"), "(i = (i % 4))"));
+}
+
+TEST(HLSLParser, FrexpAndFwidth)
+{
+    auto const result = Translate("", "float3 e; float3 v = frexp(uv.xyx, e); c = v.x + e.y;");
+    EXPECT_FALSE(Contains(result, "error"));
+    EXPECT_TRUE(Contains(result, "frexp_dx0((uv).xyx, e)"));
+
+    // The exponent can be a whole number.
+    EXPECT_TRUE(Contains(Translate("", "int e; c = frexp(uv.x, e);"), "frexp_dx0((uv).x, e)"));
+
+    // The result has as many values as the parameter.
+    EXPECT_TRUE(Contains(Translate("", "float3 v = 2 * fwidth(uv.xyx); c = v.x;"), "vec3 (2)"));
+}
+
+TEST(HLSLParser, VolumeSampleOfFlatTexture)
+{
+    EXPECT_TRUE(Contains(Translate("sampler2D sampler_a;", "c = tex3D(sampler_a, float3(uv, 1)).x;"), "texture(sampler_a, ("));
+}

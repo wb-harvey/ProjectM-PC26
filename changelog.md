@@ -82,6 +82,22 @@ Damaged presets and invalid sound could stop the application:
 - `texsize_blur1`, `texsize_blur2` and `texsize_blur3`.
 - A division by a constant zero, as in `ret /= float3(1.0, -1.0, 0.0)`, results in 0 as with Direct3D's compiler.
 
+A collection of 66,580 presets was tested against `v4.8.11-rc1`. 177 of them had a shader that Microsoft's compiler
+accepts, but projectM did not. All of them compile now:
+
+- The variable of a `for` loop can be used after the loop. If it has the same name as an older variable, the name means the
+  variable of the loop from there on, as in MilkDrop.
+- Comparing the result of a comparison, as in `(a > b) > 0`, and vectors with different types or sizes. A whole number
+  compared with a fraction is no longer rounded.
+- Assigning a row of a matrix, as in `m[0] = uv;`.
+- Filling an array of numbers from vectors, as in `float x[16] = {_qa, _qb, _qc, _qd};`.
+- `%=`, `frexp()`, and `tex3D()` with a flat image. `fwidth()` of a vector returns a vector.
+- Several names for the same random texture in one shader.
+- Lists of samplers over several lines, and other code behind a sampler in the same line. A comment ending with the word
+  "sampler" hid the next line.
+- Lines continued with a backslash outside of macros.
+- A macro with the value `main`, and sampler names directly followed by an operator.
+
 ### Added: double presets
 
 - `.milk2` files are read, from a file or from memory. Both presets run and are drawn into one picture.

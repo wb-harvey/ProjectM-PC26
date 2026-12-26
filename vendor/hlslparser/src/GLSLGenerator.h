@@ -151,6 +151,8 @@ private:
     const char*         m_inAttribPrefix;
 
     char                m_matrixRowFunction[64];
+    char                m_setMatrixRowFunction[64];
+    char                m_frexpFunction[64];
     char                m_matrixCtorFunction[64];
     char                m_matrixMulFunction[64];
     char                m_clipFunction[64];

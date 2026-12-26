@@ -221,6 +221,12 @@ void HLSLTokenizer::Next(const bool EOLSkipping)
         m_buffer += 2;
         return;
     }
+    else if (m_buffer[0] == '%' && m_buffer[1] == '=')
+    {
+        m_token = HLSLToken_ModEqual;
+        m_buffer += 2;
+        return;
+    }
     else if (m_buffer[0] == '=' && m_buffer[1] == '=')
     {
         m_token = HLSLToken_EqualEqual;
@@ -692,6 +698,9 @@ void HLSLTokenizer::GetTokenName(int token, char buffer[s_maxIdentifier])
             break;
         case HLSLToken_DivideEqual:
             strcpy(buffer, "/=");
+            break;
+        case HLSLToken_ModEqual:
+            strcpy(buffer, "%=");
             break;
         case HLSLToken_FloatLiteral:
             strcpy(buffer, "float");

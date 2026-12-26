@@ -133,6 +133,7 @@ enum HLSLToken
     HLSLToken_MinusEqual,
     HLSLToken_TimesEqual,
     HLSLToken_DivideEqual,
+    HLSLToken_ModEqual,
     HLSLToken_AndAnd,       // &&
     HLSLToken_BarBar,       // ||
     

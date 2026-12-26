@@ -14,8 +14,11 @@
 #include <glm/mat4x4.hpp>
 
 #include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <regex>
 #include <set>
+#include <sstream>
 
 namespace libprojectM {
 namespace MilkdropPreset {
@@ -642,18 +645,27 @@ void MilkdropShader::GetReferencedSamplers(const std::string& program)
     // Strip comments so that commented-out sampler/texsize declarations are not matched.
     std::string const stripped = Utils::StripComments(program);
 
+    static constexpr auto identifierCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+
+    // A macro with the value "main" becomes this sampler in the preprocessor.
+    static const std::regex mainMacro("#[ \\t]*define[ \\t]+\\w+[ \\t]+main\\b", std::regex::optimize);
+    if (std::regex_search(stripped, mainMacro))
+    {
+        m_samplerNames.insert("fw_main");
+    }
+
     // Search for sampler usage
     auto found = stripped.find("sampler_", 0);
     while (found != std::string::npos)
     {
         found += 8;
-        size_t const end = stripped.find_first_of(" ;,\n\r)", found);
+        size_t const end = stripped.find_first_not_of(identifierCharacters, found);
 
         if (end != std::string::npos)
         {
             std::string const sampler = stripped.substr(static_cast<int>(found), static_cast<int>(end - found));
             // Skip "sampler_state", as it's a reserved word and not a sampler.
-            if (sampler != "state")
+            if (sampler != "state" && !sampler.empty())
             {
                 m_samplerNames.insert(sampler);
             }
@@ -676,9 +688,9 @@ void MilkdropShader::GetReferencedSamplers(const std::string& program)
     while (found != std::string::npos)
     {
         found += 8;
-        size_t const end = stripped.find_first_of(" ;,.\n\r)", found);
+        size_t const end = stripped.find_first_not_of(identifierCharacters, found);
 
-        if (end != std::string::npos)
+        if (end != std::string::npos && end > found)
         {
             std::string const sampler = stripped.substr(static_cast<int>(found), static_cast<int>(end - found));
             m_samplerNames.insert(sampler);
@@ -765,7 +777,37 @@ void MilkdropShader::RemoveSamplerDeclarations(std::string& program)
             continue;
         }
 
-        position = match[0].second;
+        // The names can be spread over several lines, and other code can follow after the semicolon. If the semicolon is
+        // missing, only the rest of the line belongs to the declaration.
+        auto end = match[1].second;
+        char previous = ',';
+        bool isComplete = false;
+        for (; end != program.cend(); ++end)
+        {
+            if (*end == ';')
+            {
+                isComplete = true;
+                ++end;
+                break;
+            }
+            if (*end == '\n')
+            {
+                auto const next = std::find_if(end, program.cend(), [](char c) { return std::strchr(" \t\r\n", c) == nullptr; });
+                if (previous != ',' && (next == program.cend() || (*next != ',' && *next != ';')))
+                {
+                    break;
+                }
+            }
+            else if (std::strchr(" \t\r", *end) == nullptr)
+            {
+                if (!std::isalnum(static_cast<unsigned char>(*end)) && std::strchr("_,:()", *end) == nullptr)
+                {
+                    break;
+                }
+                previous = *end;
+            }
+        }
+        position = isComplete ? end : match[0].second;
     }
     result.append(position, program.cend());
 
@@ -790,9 +832,12 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
     M4::HLSLTree tree(&allocator);
     M4::HLSLParser parser(&allocator, &tree);
 
+    // Lines can be continued everywhere, not only in macros.
+    std::string const joinedLines = std::regex_replace(Utils::StripComments(program), std::regex("\\\\[ \\t]*\\r?\\n"), " ");
+
     // Preprocess define macros
     std::string sourcePreprocessed;
-    if (!parser.ApplyPreprocessor("", program.c_str(), program.size(), sourcePreprocessed))
+    if (!parser.ApplyPreprocessor("", joinedLines.c_str(), joinedLines.size(), sourcePreprocessed))
     {
         throw Renderer::ShaderException("Error translating HLSL " + shaderTypeString + " shader: Preprocessing failed.\nSource:\n" + program);
     }
@@ -837,14 +882,27 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
         texSizeDeclarations.insert(desc.TexSizeDeclaration());
     }
 
-    // Now insert them on top.
+    // Now insert them on top. Several names of the same random texture all come with the same short name.
+    std::set<std::string> insertedLines;
+    auto const insertOnTop = [&sourcePreprocessed, &insertedLines](const std::string& declarations) {
+        std::string newLines;
+        std::istringstream lines(declarations);
+        for (std::string line; std::getline(lines, line);)
+        {
+            if (insertedLines.insert(line).second)
+            {
+                newLines += line + "\n";
+            }
+        }
+        sourcePreprocessed.insert(0, newLines);
+    };
     for (const auto& texSizeDeclaration : texSizeDeclarations)
     {
-        sourcePreprocessed.insert(0, texSizeDeclaration);
+        insertOnTop(texSizeDeclaration);
     }
     for (const auto& samplerDeclaration : samplerDeclarations)
     {
-        sourcePreprocessed.insert(0, samplerDeclaration);
+        insertOnTop(samplerDeclaration);
     }
 
     // Transpile from HLSL (aka preset shader aka DirectX shader) to GLSL (aka OpenGL shader lang)

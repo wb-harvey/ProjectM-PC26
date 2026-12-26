@@ -105,6 +105,12 @@ private:
     void BeginScope();
     void EndScope();
 
+    /** Returns the name of a variable in the translated code, and keeps it alive if its loop has already ended. */
+    const char* UseVariable(const char* name);
+
+    /** Gives the variables of a loop another name in the translated code if they hide an existing variable. */
+    void RenameLoopVariables(HLSLDeclaration* declarations, int firstVariable);
+
     void DeclareVariable(const char* name, const HLSLType& type);
 
     /** Returned pointer is only valid until Declare or Begin/EndScope is called. */
@@ -166,6 +172,8 @@ private:
     {
         const char*     name;
         HLSLType        type;
+        const char*     outputName;     // Name in the translated code, different if a loop variable hides another variable.
+        HLSLForStatement* loop;         // Set for the variable of a loop, which can still be used after the loop.
     };
 
     HLSLTokenizer           m_tokenizer;
@@ -174,6 +182,7 @@ private:
     Array<HLSLFunction*>    m_functions;
     Array<HLSLMacro*>       m_macros;
     int                     m_numGlobals;
+    int                     m_numRenamedVariables = 0;
     int                     m_nesting = 0;             // Number of nested statements and expressions being parsed.
     int                     m_height = 0;              // Height of the highest tree in the current expression.
     int                     m_macroNesting = 0;        // Number of nested macro calls being processed.

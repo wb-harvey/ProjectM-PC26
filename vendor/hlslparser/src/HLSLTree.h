@@ -648,12 +648,14 @@ struct HLSLForStatement : public HLSLStatement
         condition = NULL;
         increment = NULL;
         statement = NULL;
+        isVariableUsedLater = false;
     }
     HLSLDeclaration*    initialization;
     HLSLExpression*     initializationWithoutType;
     HLSLExpression*     condition;
     HLSLExpression*     increment;
     HLSLStatement*      statement;
+    bool                isVariableUsedLater;    // The code after the loop uses its variable.
 };
 
 struct HLSLWhileStatement : public HLSLStatement
@@ -989,6 +991,9 @@ public:
     int GetExpressionValue(HLSLExpression * expression, float values[4]);
 
     bool NeedsFunction(const char * name);
+
+    bool assignsMatrixRow{false};   // Set by the parser.
+
     bool ReplaceUniformsAssignments(const char* entryName);
     void EnumerateMatrixCtorsNeeded(std::vector<matrixCtor> & matrixCtors);
 

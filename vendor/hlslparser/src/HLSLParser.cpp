@@ -504,9 +504,9 @@ const Intrinsic _intrinsic[] =
         Intrinsic( "length", HLSLBaseType_Float,  HLSLBaseType_Float4 ),
 
         Intrinsic( "fwidth", HLSLBaseType_Float,  HLSLBaseType_Float  ),
-        Intrinsic( "fwidth", HLSLBaseType_Float,  HLSLBaseType_Float2 ),
-        Intrinsic( "fwidth", HLSLBaseType_Float,  HLSLBaseType_Float3 ),
-        Intrinsic( "fwidth", HLSLBaseType_Float,  HLSLBaseType_Float4 ),
+        Intrinsic( "fwidth", HLSLBaseType_Float2, HLSLBaseType_Float2 ),
+        Intrinsic( "fwidth", HLSLBaseType_Float3, HLSLBaseType_Float3 ),
+        Intrinsic( "fwidth", HLSLBaseType_Float4, HLSLBaseType_Float4 ),
 
         Intrinsic( "distance", HLSLBaseType_Float,  HLSLBaseType_Float , HLSLBaseType_Float  ),
         Intrinsic( "distance", HLSLBaseType_Float,  HLSLBaseType_Float2, HLSLBaseType_Float2 ),
@@ -634,6 +634,11 @@ const Intrinsic _intrinsic[] =
         Intrinsic( "transpose", HLSLBaseType_Float4x4, HLSLBaseType_Float4x4 ),
 
         INTRINSIC_FLOAT2_FUNCTION( "modf" ),
+        INTRINSIC_FLOAT2_FUNCTION( "frexp" ),
+        Intrinsic( "frexp", HLSLBaseType_Float,  HLSLBaseType_Float,  HLSLBaseType_Int  ),
+        Intrinsic( "frexp", HLSLBaseType_Float2, HLSLBaseType_Float2, HLSLBaseType_Int2 ),
+        Intrinsic( "frexp", HLSLBaseType_Float3, HLSLBaseType_Float3, HLSLBaseType_Int3 ),
+        Intrinsic( "frexp", HLSLBaseType_Float4, HLSLBaseType_Float4, HLSLBaseType_Int4 ),
 
         INTRINSIC_FLOAT1_FUNCTION( "normalize" ),
         INTRINSIC_FLOAT2_FUNCTION( "pow" ),
@@ -710,6 +715,7 @@ const Intrinsic _intrinsic[] =
         Intrinsic("tex2DArray", HLSLBaseType_Float4, HLSLBaseType_Sampler2DArray, HLSLBaseType_Float3),
 
         Intrinsic("tex3D",     HLSLBaseType_Float4, HLSLBaseType_Sampler3D, HLSLBaseType_Float3),
+        Intrinsic("tex3D",     HLSLBaseType_Float4, HLSLBaseType_Sampler2D, HLSLBaseType_Float3), // Samplers without dimensions.
         Intrinsic("tex3Dlod",  HLSLBaseType_Float4, HLSLBaseType_Sampler3D, HLSLBaseType_Float4),
         Intrinsic("tex3Dbias", HLSLBaseType_Float4, HLSLBaseType_Sampler3D, HLSLBaseType_Float4),
         Intrinsic("tex3Dsize", HLSLBaseType_Int3, HLSLBaseType_Sampler3D),
@@ -1872,9 +1878,16 @@ bool HLSLParser::ParseStatement(HLSLStatement*& statement, const HLSLType& retur
             return false;
         }
         BeginScope();
+        int const firstVariable = m_variables.GetSize();
         if (m_tokenizer.GetToken() != ';' && !ParseDeclaration(forStatement->initialization) && !ParseExpressionSequence(forStatement->initializationWithoutType))
         {
             return false;
+        }
+        RenameLoopVariables(forStatement->initialization, firstVariable);
+        std::vector<Variable> loopVariables;
+        for (int i = firstVariable; i < m_variables.GetSize(); ++i)
+        {
+            loopVariables.push_back(m_variables[i]);
         }
         if (!Expect(';'))
         {
@@ -1903,6 +1916,15 @@ bool HLSLParser::ParseStatement(HLSLStatement*& statement, const HLSLType& retur
             return false;
         }
         EndScope();
+
+        // Shader model 3 keeps the variables of a loop until the end of the surrounding block. They also replace
+        // other variables of the same name there.
+        for (Variable const& loopVariable : loopVariables)
+        {
+            Variable& variable = m_variables.PushBackNew();
+            variable = loopVariable;
+            variable.loop = forStatement;
+        }
         return true;
     }
 
@@ -2173,13 +2195,37 @@ bool HLSLParser::ParseExpression(HLSLExpression*& expression)
     }
 
     HLSLBinaryOp assignOp;
-    if (AcceptAssign(assignOp))
+    bool const isModulo = Accept(HLSLToken_ModEqual);
+    if (isModulo)
+    {
+        assignOp = HLSLBinaryOp_Assign;
+    }
+    if (isModulo || AcceptAssign(assignOp))
     {
         Nesting nesting(*this);
         HLSLExpression* expression2 = NULL;
         if (nesting.IsTooDeep() || !ParseExpression(expression2) || !AddLevel())
         {
             return false;
+        }
+        if (isModulo)
+        {
+            // "a %= b" is "a = a % b".
+            HLSLBinaryExpression* modulo = m_tree->AddNode<HLSLBinaryExpression>(expression->fileName, expression->line);
+            modulo->binaryOp = HLSLBinaryOp_Mod;
+            modulo->expression1 = expression;
+            modulo->expression2 = expression2;
+            if (!GetBinaryOpResultType(HLSLBinaryOp_Mod, expression->expressionType, expression2->expressionType, modulo->expressionType))
+            {
+                m_tokenizer.Error("binary '%%=' : no conversion from '%s' to '%s'", GetTypeName(expression2->expressionType), GetTypeName(expression->expressionType));
+                return false;
+            }
+            expression2 = modulo;
+        }
+        if (expression->nodeType == HLSLNodeType_ArrayAccess)
+        {
+            HLSLType const& arrayType = static_cast<HLSLArrayAccess*>(expression)->array->expressionType;
+            m_tree->assignsMatrixRow = m_tree->assignsMatrixRow || (!arrayType.array && IsMatrixType(arrayType.baseType));
         }
         HLSLBinaryExpression* binaryExpression = m_tree->AddNode<HLSLBinaryExpression>(expression->fileName, expression->line);
         binaryExpression->binaryOp = assignOp;
@@ -2650,6 +2696,7 @@ bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression)
             if (identifierType != NULL)
             {
                 identifierExpression->expressionType = *identifierType;
+                identifierExpression->name = UseVariable(identifierExpression->name);
             }
             else
             {
@@ -4728,6 +4775,8 @@ void HLSLParser::BeginScope()
     // Use NULL as a sentinel that indices a new scope level.
     Variable& variable = m_variables.PushBackNew();
     variable.name = NULL;
+    variable.outputName = NULL;
+    variable.loop = NULL;
 }
 
 void HLSLParser::EndScope()
@@ -4752,6 +4801,22 @@ const HLSLType* HLSLParser::FindVariable(const char* name, bool& global) const
         }
     }
     return NULL;
+}
+
+const char* HLSLParser::UseVariable(const char* name)
+{
+    for (int i = m_variables.GetSize() - 1; i >= 0; --i)
+    {
+        if (m_variables[i].name == name)
+        {
+            if (m_variables[i].loop != NULL)
+            {
+                m_variables[i].loop->isVariableUsedLater = true;
+            }
+            return m_variables[i].outputName;
+        }
+    }
+    return name;
 }
 
 const HLSLFunction* HLSLParser::FindFunction(const char* name) const
@@ -4814,6 +4879,34 @@ void HLSLParser::DeclareVariable(const char* name, const HLSLType& type)
     Variable& variable = m_variables.PushBackNew();
     variable.name = name;
     variable.type = type;
+    variable.outputName = name;
+    variable.loop = NULL;
+}
+
+void HLSLParser::RenameLoopVariables(HLSLDeclaration* declarations, int firstVariable)
+{
+    for (HLSLDeclaration* declaration = declarations; declaration != NULL; declaration = declaration->nextDeclaration)
+    {
+        bool isHiding = false;
+        for (int i = 0; i < firstVariable && !isHiding; ++i)
+        {
+            isHiding = m_variables[i].name == declaration->name && (m_variables[i].loop == NULL || m_variables[i].loop->isVariableUsedLater);
+        }
+        if (!isHiding)
+        {
+            continue;
+        }
+
+        char const* const uniqueName = m_tree->AddString((std::string(declaration->name) + "_loop" + std::to_string(++m_numRenamedVariables)).c_str());
+        for (int i = firstVariable; i < m_variables.GetSize(); ++i)
+        {
+            if (m_variables[i].name == declaration->name)
+            {
+                m_variables[i].outputName = uniqueName;
+            }
+        }
+        declaration->name = uniqueName;
+    }
 }
 
 bool HLSLParser::GetIsFunction(const char* name) const

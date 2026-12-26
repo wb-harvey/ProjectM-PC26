@@ -248,6 +248,8 @@ GLSLGenerator::GLSLGenerator() :
     m_outAttribPrefix           = NULL;
     m_error                     = false;
     m_matrixRowFunction[0]      = 0;
+    m_setMatrixRowFunction[0]   = 0;
+    m_frexpFunction[0]          = 0;
     m_matrixCtorFunction[0]     = 0;
     m_matrixMulFunction[0]      = 0;
     m_clipFunction[0]           = 0;
@@ -289,6 +291,8 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
     globalVarsAssignments.clear();
 
     ChooseUniqueName("matrix_row", m_matrixRowFunction, sizeof(m_matrixRowFunction));
+    ChooseUniqueName("set_matrix_row", m_setMatrixRowFunction, sizeof(m_setMatrixRowFunction));
+    ChooseUniqueName("frexp_dx", m_frexpFunction, sizeof(m_frexpFunction));
     ChooseUniqueName("matrix_ctor", m_matrixCtorFunction, sizeof(m_matrixCtorFunction));
     ChooseUniqueName("matrix_mul", m_matrixMulFunction, sizeof(m_matrixMulFunction));
     ChooseUniqueName("clip", m_clipFunction, sizeof(m_clipFunction));
@@ -392,7 +396,25 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         return false;
     }
 
-    // Output the special function used to access rows in a matrix.
+    // Output the special functions used to access rows in a matrix.
+    for (int columns = 2; columns <= 4; ++columns)
+    {
+        std::string assignments;
+        for (int column = 0; column < columns; ++column)
+        {
+            std::string const index = std::to_string(column);
+            assignments += "m[" + index + "][i] = v[" + index + "]; ";
+        }
+        for (int rows = 2; rows <= 4 && m_tree->assignsMatrixRow; ++rows)
+        {
+            if (rows != columns && m_versionLegacy)
+            {
+                continue;
+            }
+            std::string const type = rows == columns ? "mat" + std::to_string(rows) : "mat" + std::to_string(columns) + "x" + std::to_string(rows);
+            m_writer.WriteLine(0, "vec%d %s(inout %s m, int i, vec%d v) { %sreturn v; }", columns, m_setMatrixRowFunction, type.c_str(), columns, assignments.c_str());
+        }
+    }
     m_writer.WriteLine(0, "vec2 %s(mat2 m, int i) { return vec2( m[0][i], m[1][i] ); }", m_matrixRowFunction);
     m_writer.WriteLine(0, "vec2 %s(mat2 m, float i_float) { int i=int(i_float); return vec2( m[0][i], m[1][i] ); }", m_matrixRowFunction);
     m_writer.WriteLine(0, "vec2 %s(mat2x3 m, int i) { return vec2( m[0][i], m[1][i]); }", m_matrixRowFunction);
@@ -548,6 +570,23 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
             m_writer.WriteLine(0, "float %s(float x, out float ip) { ip = int(x); return x - ip; }", m_modfFunction);
         } else {
             m_writer.WriteLine(0, "float %s(float x, out float ip) { return modf(x, ip); }", m_modfFunction);
+        }
+    }
+    if (m_tree->NeedsFunction("frexp"))
+    {
+        // Same calculation as in shader model 3: the mantissa is above 0.5 and up to 1.
+        m_writer.WriteLine(0, "float %s(float x, out float e) { e = (x == 0.0) ? 0.0 : ceil(log2(abs(x))); return x / exp2(e); }", m_frexpFunction);
+        m_writer.WriteLine(0, "vec2 %s(vec2 x, out vec2 e) { return vec2(%s(x.x, e.x), %s(x.y, e.y)); }", m_frexpFunction, m_frexpFunction, m_frexpFunction);
+        m_writer.WriteLine(0, "vec3 %s(vec3 x, out vec3 e) { return vec3(%s(x.x, e.x), %s(x.y, e.y), %s(x.z, e.z)); }", m_frexpFunction, m_frexpFunction, m_frexpFunction, m_frexpFunction);
+        m_writer.WriteLine(0, "vec4 %s(vec4 x, out vec4 e) { return vec4(%s(x.x, e.x), %s(x.y, e.y), %s(x.z, e.z), %s(x.w, e.w)); }", m_frexpFunction, m_frexpFunction, m_frexpFunction, m_frexpFunction, m_frexpFunction);
+        for (int size = 1; size <= 4; ++size)
+        {
+            // The exponent can also be a whole number.
+            std::string const suffix = size > 1 ? "vec" + std::to_string(size) : "";
+            std::string const floatType = size > 1 ? suffix : "float";
+            std::string const intType = size > 1 ? "i" + suffix : "int";
+            m_writer.WriteLine(0, "%s %s(%s x, out %s i) { %s e; %s m = %s(x, e); i = %s(e); return m; }", floatType.c_str(), m_frexpFunction, floatType.c_str(), intType.c_str(),
+                               floatType.c_str(), floatType.c_str(), m_frexpFunction, intType.c_str());
         }
     }
     if (m_tree->NeedsFunction("acos"))
@@ -761,6 +800,40 @@ const HLSLType* commonScalarType(const HLSLType& lhs, const HLSLType& rhs)
     return NULL;
 }
 
+// Both sides of a comparison with a vector need the same type in GLSL. As in HLSL, the longer vector is cut off, and
+// whole numbers and truth values become the type of the other side.
+static HLSLType GetComparedVectorType(const HLSLType& lhs, const HLSLType& rhs, HLSLBinaryOp op)
+{
+    auto const& left = baseTypeDescriptions[lhs.baseType];
+    auto const& right = baseTypeDescriptions[rhs.baseType];
+    int size = left.numComponents < right.numComponents ? left.numComponents : right.numComponents;
+    if (size == 1)
+    {
+        size = left.numComponents > right.numComponents ? left.numComponents : right.numComponents;
+    }
+
+    if (left.numDimensions > 1 || right.numDimensions > 1 || size == 0)
+    {
+        return lhs;
+    }
+
+    auto const isEither = [&left, &right](NumericType type) { return left.numericType == type || right.numericType == type; };
+    HLSLBaseType scalar = HLSLBaseType_Bool;
+    if (isEither(NumericType_Float))
+    {
+        scalar = HLSLBaseType_Float;
+    }
+    else if (isEither(NumericType_Uint))
+    {
+        scalar = HLSLBaseType_Uint;
+    }
+    else if (isEither(NumericType_Int) || (op != HLSLBinaryOp_Equal && op != HLSLBinaryOp_NotEqual))
+    {
+        scalar = HLSLBaseType_Int;
+    }
+    return HLSLType(static_cast<HLSLBaseType>(scalar + size - 1));
+}
+
 void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType* dstType)
 {
 
@@ -909,6 +982,29 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             OutputExpression(binaryExpression->expression1, &binaryExpression->expressionType);
             m_writer.Write("))");
         }
+        else if (IsAssignOp(binaryExpression->binaryOp) && binaryExpression->expression1->nodeType == HLSLNodeType_ArrayAccess &&
+                 !static_cast<HLSLArrayAccess*>(binaryExpression->expression1)->array->expressionType.array &&
+                 IsMatrixType(static_cast<HLSLArrayAccess*>(binaryExpression->expression1)->array->expressionType.baseType))
+        {
+            // The rows of a matrix are its columns in GLSL, so a row can't be assigned directly.
+            HLSLArrayAccess* row = static_cast<HLSLArrayAccess*>(binaryExpression->expression1);
+            const HLSLType intType(HLSLBaseType_Int);
+            m_writer.Write("%s(", m_setMatrixRowFunction);
+            OutputExpression(row->array);
+            m_writer.Write(", ");
+            OutputExpression(row->index, &intType);
+            m_writer.Write(", ");
+            if (binaryExpression->binaryOp != HLSLBinaryOp_Assign)
+            {
+                OutputExpression(row);
+                m_writer.Write(binaryExpression->binaryOp == HLSLBinaryOp_AddAssign   ? " + "
+                               : binaryExpression->binaryOp == HLSLBinaryOp_SubAssign ? " - "
+                               : binaryExpression->binaryOp == HLSLBinaryOp_MulAssign ? " * "
+                                                                                      : " / ");
+            }
+            OutputExpression(binaryExpression->expression2, &row->expressionType);
+            m_writer.Write(")");
+        }
         else if( vectorExpression && IsCompareOp( binaryExpression->binaryOp ))
 		{
 			switch (binaryExpression->binaryOp)
@@ -923,15 +1019,11 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
 				ASSERT(0); // is so, check isCompareOp
 			}
 
-			if( IsVectorType( binaryExpression->expression1->expressionType ) && IsScalarType( binaryExpression->expression2->expressionType ) )
-				dstType2 = &binaryExpression->expression1->expressionType;
-			else if( IsScalarType( binaryExpression->expression1->expressionType ) && IsVectorType( binaryExpression->expression2->expressionType ) )
-				dstType1 = &binaryExpression->expression2->expressionType;
-			// TODO if both expressions are vector but with different dimension handle it here or in parser?
+			HLSLType const comparedType = GetComparedVectorType(binaryExpression->expression1->expressionType, binaryExpression->expression2->expressionType, binaryExpression->binaryOp);
 
-			OutputExpression(binaryExpression->expression1, dstType1);
+			OutputExpression(binaryExpression->expression1, &comparedType);
 			m_writer.Write(", ");
-			OutputExpression(binaryExpression->expression2, dstType2);
+			OutputExpression(binaryExpression->expression2, &comparedType);
 			m_writer.Write(")");
 		}
 		else
@@ -1155,7 +1247,19 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
         bool handled = false;
         const char* functionName = functionCall->function->name;
 
-        if (String_Equal(functionName, "mul"))
+        if (String_Equal(functionName, "tex3D") && functionCall->argument->expressionType.baseType == HLSLBaseType_Sampler2D)
+        {
+            // A flat image ignores the depth.
+            HLSLType const coordinateType(HLSLBaseType_Float3);
+            OutputIdentifier("tex2D");
+            m_writer.Write("(");
+            OutputExpression(functionCall->argument);
+            m_writer.Write(", (");
+            OutputExpression(functionCall->argument->nextExpression, &coordinateType);
+            m_writer.Write(").xy)");
+            handled = true;
+        }
+        else if (String_Equal(functionName, "mul"))
         {
             HLSLExpression* argument[2];
             if (GetFunctionArguments(functionCall, argument, 2) != 2)
@@ -1505,6 +1609,10 @@ void GLSLGenerator::OutputIdentifier(const char* name)
     {
         name = m_modfFunction;
     }
+    else if (String_Equal(name, "frexp"))
+    {
+        name = m_frexpFunction;
+    }
     else if (String_Equal(name, "acos"))
     {
         name = m_acosFunction;
@@ -1708,9 +1816,20 @@ void GLSLGenerator::OutputStatements(int indent, HLSLStatement* statement, const
         else if (statement->nodeType == HLSLNodeType_ForStatement)
         {
             HLSLForStatement* forStatement = static_cast<HLSLForStatement*>(statement);
+            bool const declaresBefore = forStatement->initialization != NULL && forStatement->isVariableUsedLater;
+            if (declaresBefore)
+            {
+                m_writer.BeginLine(indent, forStatement->fileName, forStatement->line);
+                OutputDeclaration(forStatement->initialization, false);
+                m_writer.EndLine(";");
+            }
             m_writer.BeginLine(indent, forStatement->fileName, forStatement->line);
             m_writer.Write("for (");
-            if (forStatement->initialization != NULL)
+            if (declaresBefore)
+            {
+                // Already written.
+            }
+            else if (forStatement->initialization != NULL)
             {
                 OutputDeclaration(forStatement->initialization, false);
             }
@@ -2481,7 +2600,48 @@ void GLSLGenerator::OutputArrayInitializer(HLSLDeclaration* declaration)
     }
 
     m_writer.Write("%s[]( ", typeName);
-    if (!isFlatList || components % elementComponents != 0)
+
+    // A vector in the list can also fill several elements, e.g. "float a[8] = {q, r}" with two vectors of four values.
+    std::vector<std::pair<HLSLExpression*, int>> allComponents;
+    bool isVectorSplit = false;
+    for (HLSLExpression* value = declaration->assignment; value != NULL; value = value->nextExpression)
+    {
+        auto const& description = baseTypeDescriptions[value->expressionType.baseType];
+        if (description.numDimensions > 1 || value->expressionType.array || elementComponents > 4)
+        {
+            isVectorSplit = false;
+            break;
+        }
+        isVectorSplit = isVectorSplit || description.numComponents > elementComponents;
+        for (int component = 0; component < description.numComponents; ++component)
+        {
+            allComponents.emplace_back(value, description.numComponents > 1 ? component : -1);
+        }
+    }
+    if (isVectorSplit && allComponents.size() == static_cast<size_t>(components) && components % elementComponents == 0)
+    {
+        for (int i = 0; i < components; ++i)
+        {
+            if (i % elementComponents == 0)
+            {
+                m_writer.Write("%s%s(", i > 0 ? ", " : "", typeName);
+            }
+            else
+            {
+                m_writer.Write(", ");
+            }
+            OutputExpression(allComponents[i].first);
+            if (allComponents[i].second >= 0)
+            {
+                m_writer.Write(".%c", "xyzw"[allComponents[i].second]);
+            }
+            if (i % elementComponents == elementComponents - 1)
+            {
+                m_writer.Write(")");
+            }
+        }
+    }
+    else if (!isFlatList || components % elementComponents != 0)
     {
         OutputExpressionList(declaration->assignment);
     }
