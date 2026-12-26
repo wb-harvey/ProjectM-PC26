@@ -249,3 +249,19 @@ TEST(PresetFileParser, GetFloatNotFinite)
     EXPECT_FLOAT_EQ(parser.GetFloat("c", 123.0f), 123.0f);
     EXPECT_FLOAT_EQ(parser.GetFloat("d", 123.0f), 1.0e30f);
 }
+
+TEST(PresetFileParser, ManySemicolonsAndDots)
+{
+    PresetFileParserMock parser;
+    std::string const count(400000, ';');
+    std::string dots;
+    for (int i = 0; i < 200000; i++)
+    {
+        dots += ".;";
+    }
+    std::stringstream preset("per_frame_1=a=(1" + count + ");\nper_pixel_1=" + dots + "\nwave_0_per_point1=a=(b; ; * c;; d)\n");
+    ASSERT_TRUE(parser.Read(preset));
+    EXPECT_EQ(parser.GetExpressionCode("per_frame_"), "a=(1" + count + ");");
+    EXPECT_EQ(parser.GetExpressionCode("per_pixel_").size(), 600000U);
+    EXPECT_EQ(parser.GetExpressionCode("wave_0_per_point"), "a=(b    * c;; d)");
+}

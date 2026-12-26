@@ -5,6 +5,8 @@
 #include "IdlePreset.hpp"
 #include "MilkdropPreset.hpp"
 
+#include <FilePath.hpp>
+
 #include <fstream>
 #include <iterator>
 
@@ -50,7 +52,7 @@ std::unique_ptr<::libprojectM::Preset> Factory::LoadPresetFromFile(const std::st
     }
     else if (protocol == "" || protocol == "file")
     {
-        std::ifstream stream(path.c_str(), std::ios_base::in | std::ios_base::binary);
+        std::ifstream stream(FilePath::FromString(path).c_str(), std::ios_base::in | std::ios_base::binary);
         auto doublePreset = TryLoadDoublePreset(stream);
         if (doublePreset)
         {

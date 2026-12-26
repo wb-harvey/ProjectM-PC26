@@ -1,5 +1,6 @@
 #include "TextureManager.hpp"
 
+#include "FilePath.hpp"
 #include "FileScanner.hpp"
 #include "IdleTextures.hpp"
 #include "MilkdropNoise.hpp"
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <fstream>
 #include <memory>
 #include <random>
 #include <vector>
@@ -25,6 +27,35 @@
 
 namespace libprojectM {
 namespace Renderer {
+
+namespace {
+
+/**
+ * @brief Reads an image file, whatever characters its name has.
+ * @param fileName The file name.
+ * @return The contents. Empty if the file can't be read, or is too large for an image.
+ */
+auto ReadImageFile(const std::string& fileName) -> std::vector<unsigned char>
+{
+    static constexpr std::streamoff maxFileSize{0x10000000};
+
+    std::ifstream stream(FilePath::FromString(fileName).c_str(), std::ios_base::in | std::ios_base::binary | std::ios_base::ate);
+    std::streamoff const size = stream.tellg();
+    if (!stream.good() || size <= 0 || size > maxFileSize)
+    {
+        return {};
+    }
+
+    std::vector<unsigned char> contents(static_cast<size_t>(size));
+    stream.seekg(0, std::ios_base::beg);
+    if (!stream.read(reinterpret_cast<char*>(contents.data()), size))
+    {
+        return {};
+    }
+    return contents;
+}
+
+} // namespace
 
 TextureManager::TextureManager(const std::vector<std::string>& textureSearchPaths)
     : m_textureSearchPaths(textureSearchPaths)
@@ -119,7 +150,12 @@ auto TextureManager::LoadSpriteImage(const std::string& fileName, uint32_t color
     int width{};
     int height{};
     int channels{};
-    auto* pixels = SOIL_load_image(bestFile->filePath.c_str(), &width, &height, &channels, SOIL_LOAD_RGBA);
+    auto const contents = ReadImageFile(bestFile->filePath);
+    if (contents.empty())
+    {
+        return {};
+    }
+    auto* pixels = SOIL_load_image_from_memory(contents.data(), static_cast<int>(contents.size()), &width, &height, &channels, SOIL_LOAD_RGBA);
     if (pixels == nullptr)
     {
         return {};
@@ -306,8 +342,14 @@ auto TextureManager::LoadTexture(const ScannedFile& file) -> std::shared_ptr<Tex
     int width{};
     int height{};
 
-    unsigned int const tex = SOIL_load_OGL_texture(
-        file.filePath.c_str(),
+    auto const contents = ReadImageFile(file.filePath);
+    if (contents.empty())
+    {
+        return {};
+    }
+    unsigned int const tex = SOIL_load_OGL_texture_from_memory(
+        contents.data(),
+        static_cast<unsigned int>(contents.size()),
         SOIL_LOAD_RGBA,
         SOIL_CREATE_NEW_ID,
         SOIL_FLAG_MULTIPLY_ALPHA, &width, &height);

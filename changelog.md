@@ -26,6 +26,19 @@ Damaged presets and invalid sound could stop the application:
 - If drawing a preset fails, the "preset switch failed" event is sent and the idle preset is shown. No exceptions leave
   the functions for loading, drawing and textures anymore, and missing text or samples are ignored.
 - Unused textures were never removed if all of them had the same age.
+- Constants in shaders which can't be calculated, such as `5/0`, one without a value or one using itself, crashed or never
+  ended. Whole numbers are never divided by -1 anymore, which crashes the shader compiler of some graphics drivers.
+- Damaged images in the texture folders could crash, freeze or overwrite memory. The image reader is a current version now
+  (stb_image 2.34 instead of 2.05). Images can have up to 16,384 pixels in each direction, and 67 million in all. The
+  formats PVR and PKM, for phones, are gone.
+- On Windows, a file with a name in another language, such as Hebrew, hid all textures after it. Such files, and folders
+  with such a name, can be used now. File names can be in UTF-8 or in the code page of the system.
+- `%` with a very large number and -1 crashed the 64-bit version. `memset()` and `memcpy()` count for the limit of the loops:
+  32 elements are one iteration.
+- Equations with very many semicolons or dots took seconds to load.
+- Playlist library: a missing folder or name, "all items" from a position other than the first, a preset failing after the
+  playlist was destroyed, and very many retries crashed. The "preset switched" event is only sent for presets which were
+  loaded, and going back after removing items finds the last one.
 
 ### Changed and added for MilkDrop 3.40
 

@@ -999,6 +999,11 @@ private:
 
 private:
 
+    struct Evaluation;
+
+    static const int s_maxEvaluationDepth = 500;
+    static const int s_maxEvaluationSteps = 10000;
+
     static const size_t s_nodePageSize = 1024 * 4;
 
     struct NodePage
@@ -1008,6 +1013,8 @@ private:
     };
 
     Allocator*      m_allocator;
+    int             m_evaluationDepth{0};
+    int             m_evaluationSteps{0};
     StringPool      m_stringPool;
     HLSLRoot*       m_root;
 

@@ -38,7 +38,8 @@ extern "C" {
  * Can cause a small delay/lag in rendering. Only use if texture paths were changed.
  *
  * @param instance The projectM instance handle.
- * @param texture_search_paths A list of texture search paths.
+ * @param texture_search_paths A list of texture search paths. On Windows, they can be in UTF-8 or in the code page of
+ *                             the system.
  * @param count The number of paths in the list.
  */
 PROJECTM_EXPORT void projectm_set_texture_search_paths(projectm_handle instance,

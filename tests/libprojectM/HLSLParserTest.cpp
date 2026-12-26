@@ -339,3 +339,37 @@ TEST(HLSLParser, DeepNesting)
     // Many small expressions next to each other are no problem.
     EXPECT_FALSE(Contains(Translate("", "c = 0.0;" + repeat("c += sin(1.0 + 2.0) + max(1.0 + 2.0, 3.0 * 4.0);\n", 3000)), "error"));
 }
+
+TEST(HLSLParser, ImpossibleConstants)
+{
+    for (const auto* value : {"5/0", "5%0", "(-2147483647-1)/(-1)", "(-2147483647-1)%(-1)", "2147483647*2", "5.0%0.0", "Q", "R"})
+    {
+        std::string const constant(value);
+        std::string const globals = "const int N; const int Q = Q + 1; const int R = R; const int A = " + constant + ";\n";
+        // Only has to come back, the shader itself can't work.
+        Translate(globals, "float x[" + constant + "]; c = 1;");
+        Translate(globals, "float x[A]; c = 1;");
+        Translate(globals, "c = pow(uv.x, " + constant + ");");
+        Translate(globals, "float x[N]; c = pow(uv.x, N);");
+    }
+
+    // Would be 2^60 steps.
+    std::string globals = "const int A0 = 1;\n";
+    for (int i = 1; i < 60; i++)
+    {
+        globals += "const int A" + std::to_string(i) + " = A" + std::to_string(i - 1) + " + A" + std::to_string(i - 1) + ";\n";
+    }
+    Translate(globals, "float x[A59]; c = 1;");
+}
+
+TEST(HLSLParser, ConstantValues)
+{
+    EXPECT_TRUE(Contains(Translate("const int A = 7 / 2; const int B = A * 2 - 9 % 5;", "float x[B]; x[0] = 1; c = x[0];"), "x[2]"));
+}
+
+TEST(HLSLParser, DivisionByMinusOne)
+{
+    EXPECT_TRUE(Contains(Translate("", "int i = uv.x; c = i / -1;"), "(-(i))"));
+    EXPECT_TRUE(Contains(Translate("", "int i = uv.x; c = i % -1;"), "(0 * (i))"));
+    EXPECT_FALSE(Contains(Translate("", "c = uv.x / -1;"), "(-("));
+}

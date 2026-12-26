@@ -3,6 +3,7 @@
 
 #include "HLSLTree.h"
 #include <assert.h>
+#include <cmath>
 #include <map>
 #include <string>
 #include <algorithm>
@@ -239,9 +240,52 @@ HLSLBuffer * HLSLTree::FindBuffer(const char * name)
 
 
 
+/**
+ * Counts how deep and how long the evaluation of a constant expression gets. A constant can refer to itself, or to
+ * others in a way that the number of steps doubles with each of them.
+ */
+struct HLSLTree::Evaluation
+{
+    explicit Evaluation(HLSLTree& tree)
+        : tree(tree)
+    {
+        if (tree.m_evaluationDepth++ == 0)
+        {
+            tree.m_evaluationSteps = 0;
+        }
+        tree.m_evaluationSteps++;
+    }
+
+    ~Evaluation()
+    {
+        tree.m_evaluationDepth--;
+    }
+
+    Evaluation(const Evaluation&) = delete;
+    Evaluation& operator=(const Evaluation&) = delete;
+
+    bool TooComplex() const
+    {
+        return tree.m_evaluationDepth > s_maxEvaluationDepth || tree.m_evaluationSteps > s_maxEvaluationSteps;
+    }
+
+    HLSLTree& tree;
+};
+
+// Calculates with the wraparound of the shader compiler. In C++, an overflow is undefined, or even stops the program.
+static int WrapAround(long long value)
+{
+    return static_cast<int>(static_cast<unsigned int>(static_cast<unsigned long long>(value)));
+}
+
 bool HLSLTree::GetExpressionValue(HLSLExpression * expression, int & value)
 {
-    ASSERT (expression != NULL);
+    // Constants without a value and arrays without a size have no expression.
+    Evaluation const evaluation(*this);
+    if (expression == NULL || evaluation.TooComplex())
+    {
+        return false;
+    }
 
     // Expression must be constant.
     if ((expression->expressionType.flags & HLSLTypeFlag_Const) == 0) 
@@ -281,19 +325,21 @@ bool HLSLTree::GetExpressionValue(HLSLExpression * expression, int & value)
                 value = value1 || value2;
                 return true;
             case HLSLBinaryOp_Add:
-                value = value1 + value2;
+                value = WrapAround(static_cast<long long>(value1) + value2);
                 return true;
             case HLSLBinaryOp_Sub:
-                value = value1 - value2;
+                value = WrapAround(static_cast<long long>(value1) - value2);
                 return true;
             case HLSLBinaryOp_Mul:
-                value = value1 * value2;
+                value = WrapAround(static_cast<long long>(value1) * value2);
                 return true;
             case HLSLBinaryOp_Div:
-                value = value1 / value2;
+                if (value2 == 0) return false;
+                value = WrapAround(static_cast<long long>(value1) / value2);
                 return true;
             case HLSLBinaryOp_Mod:
-                value = value1 % value2;
+                if (value2 == 0) return false;
+                value = WrapAround(static_cast<long long>(value1) % value2);
                 return true;
             case HLSLBinaryOp_Less:
                 value = value1 < value2;
@@ -344,7 +390,7 @@ bool HLSLTree::GetExpressionValue(HLSLExpression * expression, int & value)
         switch(unaryExpression->unaryOp)
         {
             case HLSLUnaryOp_Negative:
-                value = -value;
+                value = WrapAround(-static_cast<long long>(value));
                 return true;
             case HLSLUnaryOp_Positive:
                 // nop.
@@ -444,7 +490,11 @@ int GetVectorDimension(HLSLType & type)
 // Returns dimension, 0 if invalid.
 int HLSLTree::GetExpressionValue(HLSLExpression * expression, float values[4])
 {
-    ASSERT (expression != NULL);
+    Evaluation const evaluation(*this);
+    if (expression == NULL || evaluation.TooComplex())
+    {
+        return 0;
+    }
 
     // Expression must be constant.
     if ((expression->expressionType.flags & HLSLTypeFlag_Const) == 0) 
@@ -529,7 +579,7 @@ int HLSLTree::GetExpressionValue(HLSLExpression * expression, float values[4])
                 for (int i = 0; i < dim; i++) values[i] = values1[i] / values2[i];
                 return dim;
             case HLSLBinaryOp_Mod:
-                for (int i = 0; i < dim; i++) values[i] = int(values1[i]) % int(values2[i]);
+                for (int i = 0; i < dim; i++) values[i] = std::fmod(values1[i], values2[i]);
                 return dim;
             default:
                 return 0;
@@ -571,14 +621,16 @@ int HLSLTree::GetExpressionValue(HLSLExpression * expression, float values[4])
         {
             float tmp[4];
             int n = GetExpressionValue(arg, tmp);
+            if (n == 0 || idx + n > dim)
+            {
+                return 0;
+            }
             for (int i = 0; i < n; i++) values[idx + i] = tmp[i];
             idx += n;
 
             arg = arg->nextExpression;
         }
-        ASSERT(dim == idx);
-
-        return dim;
+        return dim == idx ? dim : 0;
     }
     else if (expression->nodeType == HLSLNodeType_IdentifierExpression)
     {

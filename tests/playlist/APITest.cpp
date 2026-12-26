@@ -652,3 +652,41 @@ TEST(projectMPlaylistAPI, ApplyFilter)
 
     EXPECT_EQ(projectm_playlist_apply_filter(reinterpret_cast<projectm_playlist_handle>(&mockPlaylist)), 5);
 }
+
+
+TEST(projectMPlaylistAPI, ItemsUpToTheEnd)
+{
+    PlaylistCWrapperMock mockPlaylist;
+
+    const std::vector<libprojectM::Playlist::Item> items{libprojectM::Playlist::Item("/a"), libprojectM::Playlist::Item("/b"), libprojectM::Playlist::Item("/c")};
+    EXPECT_CALL(mockPlaylist, Items()).WillRepeatedly(ReturnRef(items));
+
+    auto** array = projectm_playlist_items(reinterpret_cast<projectm_playlist_handle>(&mockPlaylist), 1, 0xffffffffU);
+    ASSERT_NE(array[0], nullptr);
+    EXPECT_STREQ(array[0], "/b");
+    EXPECT_STREQ(array[1], "/c");
+    EXPECT_EQ(array[2], nullptr);
+    projectm_playlist_free_string_array(array);
+}
+
+
+TEST(projectMPlaylistAPI, MissingNames)
+{
+    PlaylistCWrapperMock mockPlaylist;
+    auto* const handle = reinterpret_cast<projectm_playlist_handle>(&mockPlaylist);
+
+    EXPECT_EQ(projectm_playlist_add_path(handle, nullptr, true, true), 0);
+    EXPECT_EQ(projectm_playlist_insert_path(handle, nullptr, 0, true, true), 0);
+    EXPECT_FALSE(projectm_playlist_add_preset(handle, nullptr, true));
+    EXPECT_FALSE(projectm_playlist_insert_preset(handle, nullptr, 0, true));
+}
+
+
+TEST(projectMPlaylistAPI, FailureAfterDestroying)
+{
+    auto* const playlist = new libprojectM::Playlist::PlaylistCWrapper(nullptr);
+    libprojectM::Playlist::PlaylistCWrapper::OnPresetSwitchFailed("file", "message", playlist);
+    delete playlist;
+    libprojectM::Playlist::PlaylistCWrapper::OnPresetSwitchFailed("file", "message", playlist);
+    libprojectM::Playlist::PlaylistCWrapper::OnPresetSwitchRequested(true, playlist);
+}

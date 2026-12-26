@@ -110,8 +110,14 @@
 #endif
 
 #include "SOIL2.h"
+/*	Damaged files can claim any size. Nothing larger can be used as a texture.	*/
+#define STBI_MAX_DIMENSIONS 16384
+#define SOIL_MAX_IMAGE_PIXELS (8192 * 8192)
+#define SOIL_MAX_FILE_SIZE (256 * 1024 * 1024)
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
+#include "stbi_DDS.h"
+#include "stbi_DDS_c.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 #include "image_helper.h"
@@ -1480,6 +1486,11 @@ unsigned int
 	/*	create a copy the image data only if needed */
 	if ( needCopy ) {
 		img = (unsigned char*)malloc( iwidth*iheight*channels );
+		if( img == NULL )
+		{
+			result_string_pointer = "Out of memory";
+			return 0;
+		}
 		memcpy( img, data, iwidth*iheight*channels );
 	}
 
@@ -1557,7 +1568,13 @@ unsigned int
 		if( (new_width != iwidth) || (new_height != iheight) )
 		{
 			/*	yep, resize	*/
-			unsigned char *resampled = (unsigned char*)malloc( channels*new_width*new_height );
+			unsigned char *resampled = (unsigned char*)malloc( (size_t)channels*new_width*new_height );
+			if( resampled == NULL )
+			{
+				SOIL_free_image_data( img );
+				result_string_pointer = "Out of memory";
+				return 0;
+			}
 			up_scale_image(
 					NULL != img ? img : data, iwidth, iheight, channels,
 					resampled, new_width, new_height );
@@ -1589,7 +1606,13 @@ unsigned int
 		}
 		new_width = iwidth / reduce_block_x;
 		new_height = iheight / reduce_block_y;
-		resampled = (unsigned char*)malloc( channels*new_width*new_height );
+		resampled = (unsigned char*)malloc( (size_t)channels*new_width*new_height );
+		if( resampled == NULL )
+		{
+			SOIL_free_image_data( img );
+			result_string_pointer = "Out of memory";
+			return 0;
+		}
 		/*	perform the actual reduction	*/
 		mipmap_image( NULL != img ? img : data, iwidth, iheight, channels,
 						resampled, reduce_block_x, reduce_block_y );
@@ -1835,15 +1858,33 @@ unsigned char*
 		int force_channels
 	)
 {
-	unsigned char *result = stbi_load( filename,
-			width, height, channels, force_channels );
-	if( result == NULL )
+	/*	read the whole file, so there is only one way to check and to load an image	*/
+	unsigned char *result = NULL;
+	unsigned char *buffer = NULL;
+	long size;
+	FILE *f = fopen( filename, "rb" );
+	if( f == NULL )
 	{
-		result_string_pointer = stbi_failure_reason();
+		result_string_pointer = "Unable to open file";
+		return NULL;
+	}
+	fseek( f, 0, SEEK_END );
+	size = ftell( f );
+	fseek( f, 0, SEEK_SET );
+	if( (size > 0) && (size <= SOIL_MAX_FILE_SIZE) )
+	{
+		buffer = (unsigned char*)malloc( size );
+	}
+	if( (buffer != NULL) && (fread( buffer, 1, size, f ) == (size_t)size) )
+	{
+		result = SOIL_load_image_from_memory( buffer, (int)size,
+				width, height, channels, force_channels );
 	} else
 	{
-		result_string_pointer = "Image loaded";
+		result_string_pointer = "Unable to read file";
 	}
+	free( buffer );
+	fclose( f );
 	return result;
 }
 
@@ -1856,10 +1897,26 @@ unsigned char*
 		int force_channels
 	)
 {
-	unsigned char *result = stbi_load_from_memory(
+	unsigned char *result = NULL;
+	if( stbi__dds_test_memory( buffer, buffer_length ) )
+	{
+		result = stbi__dds_load_from_memory(
 				buffer, buffer_length,
 				width, height, channels,
 				force_channels );
+	} else if( stbi_info_from_memory( buffer, buffer_length, width, height, channels ) )
+	{
+		if( (*width < 1) || (*height < 1) || (*width > SOIL_MAX_IMAGE_PIXELS / *height) )
+		{
+			stbi__err( "too large", "Very large image (corrupt?)" );
+		} else
+		{
+			result = stbi_load_from_memory(
+				buffer, buffer_length,
+				width, height, channels,
+				force_channels );
+		}
+	}
 	if( result == NULL )
 	{
 		result_string_pointer = stbi_failure_reason();

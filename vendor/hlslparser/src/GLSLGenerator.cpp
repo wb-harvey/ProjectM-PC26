@@ -888,6 +888,7 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
         const HLSLType* dstType2 = NULL;
 
 		//
+		int divisor = 0;
 		bool vectorExpression = IsVectorType( binaryExpression->expression1->expressionType ) || IsVectorType( binaryExpression->expression2->expressionType );
         if (binaryExpression->binaryOp == HLSLBinaryOp_Mod &&
             baseTypeDescriptions[binaryExpression->expressionType.baseType].numericType == NumericType_Float)
@@ -898,6 +899,15 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             m_writer.Write(", ");
             OutputExpression(binaryExpression->expression2, &binaryExpression->expressionType);
             m_writer.Write(")");
+        }
+        else if ((binaryExpression->binaryOp == HLSLBinaryOp_Div || binaryExpression->binaryOp == HLSLBinaryOp_Mod) &&
+                 baseTypeDescriptions[binaryExpression->expressionType.baseType].numericType == NumericType_Int &&
+                 m_tree->GetExpressionValue(binaryExpression->expression2, divisor) && divisor == -1)
+        {
+            // The compiler of some graphics drivers crashes if the smallest number is divided by -1.
+            m_writer.Write(binaryExpression->binaryOp == HLSLBinaryOp_Div ? "(-(" : "(0 * (");
+            OutputExpression(binaryExpression->expression1, &binaryExpression->expressionType);
+            m_writer.Write("))");
         }
         else if( vectorExpression && IsCompareOp( binaryExpression->binaryOp ))
 		{

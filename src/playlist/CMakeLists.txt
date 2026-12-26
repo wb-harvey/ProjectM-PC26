@@ -28,6 +28,11 @@ target_include_directories(projectM_playlist_main
         $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
         )
 
+target_include_directories(projectM_playlist_main
+        PRIVATE
+        "${PROJECTM_SOURCE_DIR}/src"
+        )
+
 target_link_libraries(projectM_playlist_main
         PRIVATE
         libprojectM::API

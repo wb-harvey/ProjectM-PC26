@@ -1,6 +1,7 @@
 #include "Utils.hpp"
 
 #include <algorithm>
+#include <cctype>
 
 namespace libprojectM {
 namespace Utils {
@@ -21,12 +22,16 @@ auto ToUpper(const std::string& str) -> std::string
 
 void ToLowerInPlace(std::string& str)
 {
-    std::transform(str.begin(), str.end(), str.begin(), ::tolower);
+    std::transform(str.begin(), str.end(), str.begin(), [](unsigned char character) {
+        return static_cast<char>(std::tolower(character));
+    });
 }
 
 void ToUpperInPlace(std::string& str)
 {
-    std::transform(str.begin(), str.end(), str.begin(), ::toupper);
+    std::transform(str.begin(), str.end(), str.begin(), [](unsigned char character) {
+        return static_cast<char>(std::toupper(character));
+    });
 }
 
 auto StripComments(const std::string& source) -> std::string

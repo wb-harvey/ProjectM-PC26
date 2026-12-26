@@ -5,6 +5,7 @@
 #include "Playlist.hpp"
 
 #include <cstdint>
+#include <string>
 
 namespace libprojectM {
 namespace Playlist {
@@ -29,6 +30,8 @@ public:
      * @param projectMInstance The projectM instance to connect to.
      */
     explicit PlaylistCWrapper(projectm_handle projectMInstance);
+
+    ~PlaylistCWrapper() override;
 
     /**
      * @brief Reconnects the playlist instance to another projectM instance, or disconnects it.
@@ -98,8 +101,18 @@ public:
 private:
     projectm_handle m_projectMInstance{nullptr}; //!< The projectM instance handle this instance is connected to.
 
+    /**
+     * @brief Loads other presets after a failure, until one works or the number of retries is reached.
+     */
+    void RetryPresetSwitch();
+
     uint32_t m_presetSwitchRetryCount{5};  //!< Number of switch retries before sending the failure event to the application.
     uint32_t m_presetSwitchFailedCount{0}; //!< Number of retries since the last preset switch.
+
+    uint32_t m_failureCount{0};    //!< Number of all failures, to find out if loading a preset caused one.
+    bool m_retrying{false};        //!< True while another preset is loaded after a failure.
+    std::string m_failedFilename;  //!< File name of the last failure.
+    std::string m_failureMessage;  //!< Message of the last failure.
 
     bool m_hardCutRequested{false}; //!< Stores the type of the last requested switch attempt.
 

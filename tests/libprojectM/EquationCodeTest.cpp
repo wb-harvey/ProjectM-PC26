@@ -40,3 +40,24 @@ TEST(EquationCode, NestedLoopsEnd)
     EXPECT_TRUE(Evaluate("loop(1000000, loop(1000000, a = a + 1));") <= 10000000.0);
     EXPECT_TRUE(Evaluate("while(while(a = a + 1));") <= 10000001.0);
 }
+
+TEST(EquationCode, Modulo)
+{
+    EXPECT_DOUBLE_EQ(Evaluate("a = 7.9 % 4;"), 3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -7; a = a % 4;"), -3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 17; a %= 5;"), 2.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 17 % 0.5;"), 0.0);
+
+    // The smallest number and -1 stopped the program, already when compiling constants.
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1e300 % -1;"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -1e300; b = -1; a = a % b;"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1e300; a %= -1;"), 0.0);
+}
+
+TEST(EquationCode, MemoryFunctions)
+{
+    EXPECT_DOUBLE_EQ(Evaluate("memset(10, 5, 3); memcpy(20, 11, 2); a = megabuf(20) + megabuf(21) + megabuf(22);"), 10.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = memset(10, 5, 3);"), 10.0);
+    // This took about an hour.
+    EXPECT_DOUBLE_EQ(Evaluate("loop(1000000, memset(0, 1, 8388608)); loop(1000000, memcpy(0, 1, 8388607)); a = 1;"), 1.0);
+}

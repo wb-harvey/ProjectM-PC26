@@ -3,17 +3,70 @@
 #include "projectM-4/callbacks.h"
 #include "projectM-4/core.h"
 
+#include <algorithm>
+#include <mutex>
+#include <set>
+#include <string>
+
 namespace libprojectM {
 namespace Playlist {
+
+namespace {
+
+/**
+ * All existing playlists. The callbacks stay registered in projectM if a playlist is destroyed. They can't be removed
+ * then, because the projectM instance could already be gone as well.
+ */
+class ExistingPlaylists
+{
+public:
+    void Add(void* playlist)
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        m_playlists.insert(playlist);
+    }
+
+    void Remove(void* playlist)
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        m_playlists.erase(playlist);
+    }
+
+    auto Contains(void* playlist) -> bool
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        return m_playlists.count(playlist) != 0;
+    }
+
+private:
+    std::mutex m_mutex;
+    std::set<void*> m_playlists;
+};
+
+auto Existing() -> ExistingPlaylists&
+{
+    static ExistingPlaylists playlists;
+    return playlists;
+}
+
+} // namespace
 
 PlaylistCWrapper::PlaylistCWrapper(projectm_handle projectMInstance)
     : m_projectMInstance(projectMInstance)
 {
+    Existing().Add(this);
+
     if (m_projectMInstance != nullptr)
     {
         projectm_set_preset_switch_requested_event_callback(m_projectMInstance, &OnPresetSwitchRequested, this);
         projectm_set_preset_switch_failed_event_callback(m_projectMInstance, &OnPresetSwitchFailed, this);
     }
+}
+
+
+PlaylistCWrapper::~PlaylistCWrapper()
+{
+    Existing().Remove(this);
 }
 
 
@@ -37,7 +90,7 @@ void PlaylistCWrapper::Connect(projectm_handle projectMInstance)
 
 void PlaylistCWrapper::OnPresetSwitchRequested(bool isHardCut, void* userData)
 {
-    if (userData == nullptr)
+    if (!Existing().Contains(userData))
     {
         return;
     }
@@ -48,7 +101,7 @@ void PlaylistCWrapper::OnPresetSwitchRequested(bool isHardCut, void* userData)
     {
         playlist->PlayPresetIndex(playlist->NextPresetIndex(), isHardCut, true);
     }
-    catch (PlaylistEmptyException&)
+    catch (std::exception&)
     {
     }
 }
@@ -56,51 +109,81 @@ void PlaylistCWrapper::OnPresetSwitchRequested(bool isHardCut, void* userData)
 
 void PlaylistCWrapper::OnPresetSwitchFailed(const char* presetFilename, const char* message, void* userData)
 {
-    if (userData == nullptr)
+    if (!Existing().Contains(userData))
     {
         return;
     }
 
     auto* playlist = reinterpret_cast<PlaylistCWrapper*>(userData);
-    auto lastDirection = playlist->GetLastNavigationDirection();
-
-    if (lastDirection != NavigationDirection::Last)
+    try
     {
-        // Don't let the user go back to a broken preset.
-        playlist->RemoveLastHistoryEntry();
-    }
+        playlist->m_failureCount++;
+        playlist->m_failedFilename = presetFilename != nullptr ? presetFilename : "";
+        playlist->m_failureMessage = message != nullptr ? message : "";
 
-    // Preset switch may fail due to broken presets, retry a few times before giving up.
-    if (playlist->m_presetSwitchFailedCount >= playlist->m_presetSwitchRetryCount)
-    {
-        if (playlist->m_presetSwitchFailedEventCallback != nullptr)
+        // Loading a preset below can call this function again. The loop already running tries the next one then.
+        if (!playlist->m_retrying)
         {
-            playlist->m_presetSwitchFailedEventCallback(presetFilename, message,
-                                                        playlist->m_presetSwitchFailedEventUserData);
+            playlist->RetryPresetSwitch();
+        }
+    }
+    catch (std::exception&)
+    {
+        playlist->m_retrying = false;
+    }
+}
+
+
+void PlaylistCWrapper::RetryPresetSwitch()
+{
+    uint32_t handledFailures{};
+    do
+    {
+        handledFailures = m_failureCount;
+        auto const lastDirection = GetLastNavigationDirection();
+
+        if (lastDirection != NavigationDirection::Last)
+        {
+            // Don't let the user go back to a broken preset.
+            RemoveLastHistoryEntry();
         }
 
-        return;
-    }
+        // Preset switch may fail due to broken presets, retry a few times before giving up.
+        if (m_presetSwitchFailedCount >= m_presetSwitchRetryCount || Empty())
+        {
+            m_retrying = false;
+            if (m_presetSwitchFailedEventCallback != nullptr)
+            {
+                // The application can call any function of the playlist now, or destroy it.
+                auto const filename = m_failedFilename;
+                auto const message = m_failureMessage;
+                m_presetSwitchFailedEventCallback(filename.c_str(), message.c_str(), m_presetSwitchFailedEventUserData);
+            }
+            return;
+        }
 
-    playlist->m_presetSwitchFailedCount++;
+        m_presetSwitchFailedCount++;
 
-    uint32_t playlistIndex{};
-    switch (lastDirection)
-    {
-        case NavigationDirection::Previous:
-            playlistIndex = playlist->PreviousPresetIndex();
-            break;
+        uint32_t playlistIndex{};
+        switch (lastDirection)
+        {
+            case NavigationDirection::Previous:
+                playlistIndex = PreviousPresetIndex();
+                break;
 
-        case NavigationDirection::Next:
-            playlistIndex = playlist->NextPresetIndex();
-            break;
+            case NavigationDirection::Next:
+                playlistIndex = NextPresetIndex();
+                break;
 
-        case NavigationDirection::Last:
-            playlistIndex = playlist->LastPresetIndex();
-            break;
-    }
+            case NavigationDirection::Last:
+                playlistIndex = LastPresetIndex();
+                break;
+        }
 
-    playlist->PlayPresetIndex(playlistIndex, playlist->m_hardCutRequested, false);
+        m_retrying = true;
+        PlayPresetIndex(playlistIndex, m_hardCutRequested, false);
+        m_retrying = false;
+    } while (m_failureCount != handledFailures);
 }
 
 
@@ -141,13 +224,20 @@ void PlaylistCWrapper::PlayPresetIndex(uint32_t index, bool hardCut, bool resetF
 
     const auto& playlistItems = Items();
 
-    if (playlistItems.size() <= index)
+    if (playlistItems.size() <= index || m_projectMInstance == nullptr)
     {
         return;
     }
 
+    auto const previousFailures = m_failureCount;
     projectm_load_preset_file(m_projectMInstance,
                               playlistItems.at(index).Filename().c_str(), !hardCut);
+
+    // If loading fails, another preset has been loaded already, or will be.
+    if (m_failureCount != previousFailures)
+    {
+        return;
+    }
 
     if (m_presetSwitchedEventCallback != nullptr)
     {
@@ -267,7 +357,7 @@ auto projectm_playlist_items(projectm_playlist_handle instance, uint32_t start, 
         return array;
     }
 
-    size_t endPos = std::min(static_cast<size_t>(start + count), items.size());
+    auto const endPos = static_cast<size_t>(std::min(static_cast<uint64_t>(start) + count, static_cast<uint64_t>(items.size())));
     auto* array = new char* [endPos - start + 1] {};
 
     for (size_t index{start}; index < endPos; index++)
@@ -301,6 +391,11 @@ char* projectm_playlist_item(projectm_playlist_handle instance, uint32_t index)
 auto projectm_playlist_add_path(projectm_playlist_handle instance, const char* path,
                                 bool recurse_subdirs, bool allow_duplicates) -> uint32_t
 {
+    if (path == nullptr)
+    {
+        return 0;
+    }
+
     auto* playlist = playlist_handle_to_instance(instance);
 
     return playlist->AddPath(path, libprojectM::Playlist::Playlist::InsertAtEnd, recurse_subdirs, allow_duplicates);
@@ -310,6 +405,11 @@ auto projectm_playlist_add_path(projectm_playlist_handle instance, const char* p
 auto projectm_playlist_insert_path(projectm_playlist_handle instance, const char* path,
                                    uint32_t index, bool recurse_subdirs, bool allow_duplicates) -> uint32_t
 {
+    if (path == nullptr)
+    {
+        return 0;
+    }
+
     auto* playlist = playlist_handle_to_instance(instance);
 
     return playlist->AddPath(path, index, recurse_subdirs, allow_duplicates);
@@ -319,6 +419,11 @@ auto projectm_playlist_insert_path(projectm_playlist_handle instance, const char
 auto projectm_playlist_add_preset(projectm_playlist_handle instance, const char* filename,
                                   bool allow_duplicates) -> bool
 {
+    if (filename == nullptr)
+    {
+        return false;
+    }
+
     auto* playlist = playlist_handle_to_instance(instance);
 
     return playlist->AddItem(filename, libprojectM::Playlist::Playlist::InsertAtEnd, allow_duplicates);
@@ -328,6 +433,11 @@ auto projectm_playlist_add_preset(projectm_playlist_handle instance, const char*
 auto projectm_playlist_insert_preset(projectm_playlist_handle instance, const char* filename,
                                      uint32_t index, bool allow_duplicates) -> bool
 {
+    if (filename == nullptr)
+    {
+        return false;
+    }
+
     auto* playlist = playlist_handle_to_instance(instance);
 
     return playlist->AddItem(filename, index, allow_duplicates);
@@ -562,7 +672,7 @@ void projectm_playlist_set_filter(projectm_playlist_handle instance, const char*
     auto* playlist = playlist_handle_to_instance(instance);
 
     std::vector<std::string> filterList;
-    for (size_t index = 0; index < count; index++)
+    for (size_t index = 0; filter_list != nullptr && index < count; index++)
     {
         if (filter_list[index] == nullptr)
         {
@@ -591,7 +701,10 @@ auto projectm_playlist_get_filter(projectm_playlist_handle instance, size_t* cou
         index++;
     }
 
-    *count = filterList.size();
+    if (count != nullptr)
+    {
+        *count = filterList.size();
+    }
     return array;
 }
 

@@ -1,5 +1,7 @@
 #include "PresetFileParser.hpp"
 
+#include <FilePath.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -13,7 +15,7 @@ namespace MilkdropPreset {
 
 auto PresetFileParser::Read(const std::string& presetFile) -> bool
 {
-    std::ifstream presetStream(presetFile.c_str(), std::ios_base::in | std::ios_base::binary);
+    std::ifstream presetStream(FilePath::FromString(presetFile).c_str(), std::ios_base::in | std::ios_base::binary);
     return Read(presetStream);
 }
 
@@ -141,13 +143,18 @@ auto PresetFileParser::GetExpressionCode(const std::string& keyPrefix) const -> 
     auto const isDigitAt = [&expression](size_t pos) {
         return pos < expression.size() && expression[pos] >= '0' && expression[pos] <= '9';
     };
-    for (size_t pos{expression.find('.')}; pos != std::string::npos; pos = expression.find('.', pos + 1))
+    std::string withDigits;
+    withDigits.reserve(expression.size() + 16);
+    for (size_t pos{0}; pos < expression.size(); ++pos)
     {
-        if (!isDigitAt(pos + 1) && (pos == 0 || !isDigitAt(pos - 1)))
+        auto const hasDigitBefore = !withDigits.empty() && withDigits.back() >= '0' && withDigits.back() <= '9';
+        withDigits.push_back(expression[pos]);
+        if (expression[pos] == '.' && !hasDigitBefore && !isDigitAt(pos + 1))
         {
-            expression.insert(pos + 1, 1, '0');
+            withDigits.push_back('0');
         }
     }
+    expression = std::move(withDigits);
 
     // Inside parentheses, Milkdrop ignores a semicolon in front of an operator: "(a; * b)" is "(a * b)".
     int depth{0};
@@ -163,13 +170,15 @@ auto PresetFileParser::GetExpressionCode(const std::string& keyPrefix) const -> 
         }
         else if (expression[pos] == ';' && depth > 0)
         {
-            auto const next = expression.find_first_not_of("; \t", pos);
-            if (next != std::string::npos &&
+            // All semicolons up to the next other character have the same meaning.
+            auto const next = std::min(expression.find_first_not_of("; \t", pos), expression.size());
+            if (next < expression.size() &&
                 std::string("+-*/%^&|<>=").find(expression[next]) != std::string::npos &&
                 expression.compare(next, 2, "/*") != 0)
             {
-                expression[pos] = ' ';
+                std::replace(expression.begin() + static_cast<std::ptrdiff_t>(pos), expression.begin() + static_cast<std::ptrdiff_t>(next), ';', ' ');
             }
+            pos = next - 1;
         }
     }
 

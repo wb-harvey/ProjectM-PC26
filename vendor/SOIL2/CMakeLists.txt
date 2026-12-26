@@ -13,12 +13,6 @@ add_library(SOIL2 OBJECT
         stb_image_write.h
         stbi_DDS.h
         stbi_DDS_c.h
-        stbi_ext.h
-        stbi_ext_c.h
-        stbi_pkm.h
-        stbi_pkm_c.h
-        stbi_pvr.h
-        stbi_pvr_c.h
         )
 
 target_include_directories(SOIL2

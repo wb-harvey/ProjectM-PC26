@@ -47,7 +47,7 @@ PROJECTM_PLAYLIST_EXPORT bool projectm_playlist_get_shuffle(projectm_playlist_ha
 
 /**
  * @brief Sets the number of retries after failed preset switches.
- * @note Don't set this value too high, as each retry is done recursively.
+ * @note Don't set this value too high. All retries are done at once, and each one takes the time to load a preset.
  * @param instance The playlist manager instance.
  * @param retry_count The number of retries after failed preset switches. Default is 5. Set to 0
  *                    to simply forward the failure event from projectM.

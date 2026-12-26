@@ -1,11 +1,9 @@
 #include "Playlist.hpp"
 
+#include <libprojectM/FilePath.hpp>
+
 #include <algorithm>
 #include <chrono>
-
-// Fall back to boost if compiler doesn't support C++17
-#include PROJECTM_FILESYSTEM_INCLUDE
-using namespace PROJECTM_FILESYSTEM_NAMESPACE::filesystem;
 
 namespace libprojectM {
 namespace Playlist {
@@ -85,10 +83,19 @@ bool Playlist::AddItem(const std::string& filename, uint32_t index, bool allowDu
  * @param file The file name.
  * @return true for .milk, .milk2 and .milk3 files, false for all others.
  */
-static auto IsPresetFile(const path& file) -> bool
+static auto IsPresetFile(const FilePath::filesystem::path& file) -> bool
 {
     auto const extension = file.extension();
     return extension == ".milk" || extension == ".milk2" || extension == ".milk3";
+}
+
+static auto WithoutFolder(const std::string& filename) -> std::string
+{
+#ifdef _WIN32
+    return filename.substr(filename.find_last_of("/\\") + 1);
+#else
+    return filename.substr(filename.find_last_of('/') + 1);
+#endif
 }
 
 auto Playlist::AddPath(const std::string& path, uint32_t index, bool recursive, bool allowDuplicates) -> uint32_t
@@ -96,50 +103,22 @@ auto Playlist::AddPath(const std::string& path, uint32_t index, bool recursive, 
     uint32_t presetsAdded{0};
 
     m_presetHistory.clear();
-    if (recursive)
-    {
-        try
+    FilePath::ForEachFile(FilePath::FromString(path), recursive, [&](const FilePath::filesystem::path& file) {
+        if (!IsPresetFile(file))
         {
-            for (const auto& entry : recursive_directory_iterator(path))
-            {
-                if (is_regular_file(entry) && IsPresetFile(entry.path()))
-                {
-                    uint32_t currentIndex{InsertAtEnd};
-                    if (index < InsertAtEnd)
-                    {
-                        currentIndex = index + presetsAdded;
-                    }
-                    if (AddItem(entry.path().string(), currentIndex, allowDuplicates))
-                    {
-                        presetsAdded++;
-                    }
-                }
-            }
+            return;
         }
-        catch (std::exception&)
+
+        uint32_t currentIndex{InsertAtEnd};
+        if (index < InsertAtEnd)
         {
-            // Todo: Add failure feedback
-            return presetsAdded;
+            currentIndex = index + presetsAdded;
         }
-    }
-    else
-    {
-        for (const auto& entry : directory_iterator(path))
+        if (AddItem(FilePath::ToString(file), currentIndex, allowDuplicates))
         {
-            if (is_regular_file(entry) && IsPresetFile(entry.path()))
-            {
-                uint32_t currentIndex{InsertAtEnd};
-                if (index < InsertAtEnd)
-                {
-                    currentIndex = index + presetsAdded;
-                }
-                if (AddItem(entry.path().string(), currentIndex, allowDuplicates))
-                {
-                    presetsAdded++;
-                }
-            }
+            presetsAdded++;
         }
-    }
+    });
 
     return presetsAdded;
 }
@@ -179,10 +158,7 @@ void Playlist::Sort(uint32_t startIndex, uint32_t count,
         return;
     }
 
-    if (startIndex + count >= m_items.size())
-    {
-        count = static_cast<uint32_t>(m_items.size() - startIndex);
-    }
+    count = std::min(count, static_cast<uint32_t>(m_items.size() - startIndex));
 
     m_presetHistory.clear();
 
@@ -200,8 +176,8 @@ void Playlist::Sort(uint32_t startIndex, uint32_t count,
                           break;
 
                       case SortPredicate::FilenameOnly: {
-                          leftFilename = path(left.Filename()).filename().string();
-                          rightFilename = path(right.Filename()).filename().string();
+                          leftFilename = WithoutFolder(left.Filename());
+                          rightFilename = WithoutFolder(right.Filename());
                           break;
                       }
                   }
@@ -264,7 +240,8 @@ auto Playlist::PreviousPresetIndex() -> uint32_t
     }
     else
     {
-        if (m_currentPosition == 0)
+        // Items could have been removed.
+        if (m_currentPosition == 0 || m_currentPosition > m_items.size())
         {
             m_currentPosition = static_cast<uint32_t>(m_items.size() - 1);
         }

@@ -12,6 +12,7 @@ add_subdirectory(Renderer)
 
 add_library(projectM_main OBJECT
         "${PROJECTM_EXPORT_HEADER}"
+        FilePath.hpp
         Preset.hpp
         PresetFactory.cpp
         PresetFactory.hpp

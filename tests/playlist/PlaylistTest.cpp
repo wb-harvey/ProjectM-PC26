@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <limits>
 
 using libprojectM::Playlist::Item;
 using libprojectM::Playlist::Playlist;
@@ -731,4 +732,41 @@ TEST(projectMPlaylistPlaylist, ApplyFilter)
 
     // Test_A will not reappear.
     ASSERT_EQ(playlist.Size(), 2);
+}
+
+
+TEST(projectMPlaylistPlaylist, AddPathMissingFolder)
+{
+    Playlist playlist;
+    EXPECT_EQ(playlist.AddPath(PROJECTM_PLAYLIST_TEST_DATA_DIR "/missing", 0, false, false), 0);
+    EXPECT_EQ(playlist.AddPath(PROJECTM_PLAYLIST_TEST_DATA_DIR "/missing", 0, true, false), 0);
+}
+
+
+TEST(projectMPlaylistPlaylist, SortAllFromSecondItem)
+{
+    Playlist playlist;
+    for (const auto* name : {"/z", "/c", "/b", "/a"})
+    {
+        EXPECT_TRUE(playlist.AddItem(name, Playlist::InsertAtEnd, false));
+    }
+    playlist.Sort(1, std::numeric_limits<uint32_t>::max(), Playlist::SortPredicate::FilenameOnly, Playlist::SortOrder::Ascending);
+    EXPECT_EQ(playlist.Items().at(0).Filename(), "/z");
+    EXPECT_EQ(playlist.Items().at(1).Filename(), "/a");
+    EXPECT_EQ(playlist.Items().at(3).Filename(), "/c");
+}
+
+
+TEST(projectMPlaylistPlaylist, PreviousAfterRemovingItems)
+{
+    Playlist playlist;
+    for (const auto* name : {"/a", "/b", "/c", "/d", "/e"})
+    {
+        EXPECT_TRUE(playlist.AddItem(name, Playlist::InsertAtEnd, false));
+    }
+    playlist.SetPresetIndex(4);
+    playlist.RemoveItem(4);
+    playlist.RemoveItem(3);
+    playlist.RemoveItem(2);
+    EXPECT_EQ(playlist.PreviousPresetIndex(), 1);
 }

@@ -250,7 +250,10 @@ static int stbi__dds_info( stbi__context *s, int *x, int *y, int *comp, int *isc
 		return 0;
 	}
 
-	stbi__getn( s, (stbi_uc*)(&header), 128 );
+	if( !stbi__getn( s, (stbi_uc*)(&header), 128 ) ) {
+	   stbi__rewind( s );
+	   return 0;
+	}
 
 	if( header.dwMagic != (('D' << 0) | ('D' << 8) | ('S' << 16) | (' ' << 24)) ) {
 	   stbi__rewind( s );
@@ -342,7 +345,7 @@ static stbi_uc * stbi__dds_load(stbi__context *s, int *x, int *y, int *comp, int
 	//	all variables go up front
 	stbi_uc *dds_data = NULL;
 	stbi_uc block[16*4];
-	stbi_uc compressed[8];
+	stbi_uc compressed[8]={0};
     unsigned int flags;
     int DXT_family;
 	int has_alpha, has_mipmap;
@@ -355,7 +358,7 @@ static stbi_uc * stbi__dds_load(stbi__context *s, int *x, int *y, int *comp, int
 	{
 		return NULL;
 	}
-	stbi__getn( s, (stbi_uc*)(&header), 128 );
+	if( !stbi__getn( s, (stbi_uc*)(&header), 128 ) ) return NULL;
 	//	and do some checking
 	if( header.dwMagic != (('D' << 0) | ('D' << 8) | ('S' << 16) | (' ' << 24)) ) return NULL;
 	if( header.dwSize != 124 ) return NULL;
@@ -369,6 +372,15 @@ static stbi_uc * stbi__dds_load(stbi__context *s, int *x, int *y, int *comp, int
 	flags = DDPF_FOURCC | DDPF_RGB;
 	if( (header.sPixelFormat.dwFlags & flags) == 0 ) return NULL;
 	if( (header.sCaps.dwCaps1 & DDSCAPS_TEXTURE) == 0 ) return NULL;
+	//	damaged files can have any size, and any number of MIPmaps
+	if( (header.dwWidth < 1) || (header.dwHeight < 1) ||
+		(header.dwWidth > STBI_MAX_DIMENSIONS) || (header.dwHeight > STBI_MAX_DIMENSIONS) ||
+		(header.dwWidth > SOIL_MAX_IMAGE_PIXELS / header.dwHeight) )
+	{
+		stbi__err( "too large", "Very large image (corrupt?)" );
+		return NULL;
+	}
+	if( header.dwMipMapCount > 15 ) header.dwMipMapCount = 15;
 	//	get the image data
 	s->img_x = header.dwWidth;
 	s->img_y = header.dwHeight;
@@ -381,6 +393,11 @@ static stbi_uc * stbi__dds_load(stbi__context *s, int *x, int *y, int *comp, int
 	cubemap_faces &= (s->img_x == s->img_y);
 	cubemap_faces *= 5;
 	cubemap_faces += 1;
+	if( s->img_x > SOIL_MAX_IMAGE_PIXELS / s->img_y / cubemap_faces )
+	{
+		stbi__err( "too large", "Very large image (corrupt?)" );
+		return NULL;
+	}
 	block_pitch = (s->img_x+3) >> 2;
 	num_blocks = block_pitch * ((s->img_y+3) >> 2);
 	/*	let the user know what's going on	*/
@@ -399,7 +416,8 @@ static stbi_uc * stbi__dds_load(stbi__context *s, int *x, int *y, int *comp, int
 			dwPitchOrLinearSize == 0	*/
 		//	passed all the tests, get the RAM for decoding
 		sz = (s->img_x)*(s->img_y)*4*cubemap_faces;
-		dds_data = (unsigned char*)malloc( sz );
+		dds_data = (unsigned char*)calloc( sz, 1 );
+		if( dds_data == NULL ) return NULL;
 		/*	do this once for each face	*/
 		for( cf = 0; cf < cubemap_faces; ++ cf )
 		{
@@ -414,21 +432,21 @@ static stbi_uc * stbi__dds_load(stbi__context *s, int *x, int *y, int *comp, int
 				if( DXT_family == 1 )
 				{
 					//	DXT1
-					stbi__getn( s, compressed, 8 );
+					if( !stbi__getn( s, compressed, 8 ) ) memset( compressed, 0, 8 );
 					stbi_decode_DXT1_block( block, compressed );
 				} else if( DXT_family < 4 )
 				{
 					//	DXT2/3
-					stbi__getn( s, compressed, 8 );
+					if( !stbi__getn( s, compressed, 8 ) ) memset( compressed, 0, 8 );
 					stbi_decode_DXT23_alpha_block ( block, compressed );
-					stbi__getn( s, compressed, 8 );
+					if( !stbi__getn( s, compressed, 8 ) ) memset( compressed, 0, 8 );
 					stbi_decode_DXT_color_block ( block, compressed );
 				} else
 				{
 					//	DXT4/5
-					stbi__getn( s, compressed, 8 );
+					if( !stbi__getn( s, compressed, 8 ) ) memset( compressed, 0, 8 );
 					stbi_decode_DXT45_alpha_block ( block, compressed );
-					stbi__getn( s, compressed, 8 );
+					if( !stbi__getn( s, compressed, 8 ) ) memset( compressed, 0, 8 );
 					stbi_decode_DXT_color_block ( block, compressed );
 				}
 				//	is this a partial block?
@@ -487,7 +505,8 @@ static stbi_uc * stbi__dds_load(stbi__context *s, int *x, int *y, int *comp, int
 		}
 		*comp = s->img_n;
 		sz = s->img_x*s->img_y*s->img_n*cubemap_faces;
-		dds_data = (unsigned char*)malloc( sz );
+		dds_data = (unsigned char*)calloc( sz, 1 );
+		if( dds_data == NULL ) return NULL;
 		/*	do this once for each face	*/
 		for( cf = 0; cf < cubemap_faces; ++ cf )
 		{
