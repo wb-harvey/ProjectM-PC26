@@ -29,9 +29,10 @@ public:
      * @brief Loads the current read-only state values into the expression evaluator variables.
      * This is done once per frame/waveform for a subset of the per-point variables, specifically
      * those marked as "read-only". All other variables are assigned/reset for each rendered point.
+     * @param state The preset state.
      * @param presetPerFrameContext The preset per-frame context.
      */
-    void LoadReadOnlyStateVariables(const PerFrameContext& presetPerFrameContext);
+    void LoadReadOnlyStateVariables(const PresetState& state, const PerFrameContext& presetPerFrameContext);
 
     /**
      * @brief Compiles the per-point code and stores the code handle in the class.
@@ -60,6 +61,7 @@ public:
     PRJM_EVAL_F* bass_att{};
     PRJM_EVAL_F* mid_att{};
     PRJM_EVAL_F* treb_att{};
+    AudioVariables audioVariables; //!< Beat, onset, band and voice values.
     PRJM_EVAL_F* sample{};
     PRJM_EVAL_F* value1{};
     PRJM_EVAL_F* value2{};
@@ -69,6 +71,7 @@ public:
     PRJM_EVAL_F* g{};
     PRJM_EVAL_F* b{};
     PRJM_EVAL_F* a{};
+    PRJM_EVAL_F* thickness{};
 };
 
 } // namespace MilkdropPreset

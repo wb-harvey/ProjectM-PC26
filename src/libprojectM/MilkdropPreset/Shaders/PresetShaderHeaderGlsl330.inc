@@ -28,6 +28,7 @@ uniform float4   _c13;          // .xy = blur2_min, blur2_max
                                 // .zw = blur3_min, blur3_max
 uniform float4   _c14;          // mouse (MilkDrop 3): .xy = position, 0..1 from the top left, -1 if outside
                                 // .z = 1 while the left button is down, .w = 1 in the frame it is released
+uniform float4   _a0, _a1, _a2, _a3, _a4, _a5, _a6, _a7, _a8; // beat, onset, band and voice values (MilkDrop 3)
 uniform float4   _qa;           // q vars bank 1 [q1-q4]
 uniform float4   _qb;           // q vars bank 2 [q5-q8]
 uniform float4   _qc;           // q vars ...
@@ -96,6 +97,44 @@ uniform float4x3 rot_rand4;
 #define mid_att  _c4.y
 #define treb_att _c4.z
 #define vol_att  _c4.w
+
+// Beat, onset, band and voice values (MilkDrop 3), in the order of Audio::ExtraValue.
+#define beat_pulse _a0.x
+#define beat_phase _a0.y
+#define beat_bpm _a0.z
+#define beat_conf _a0.w
+#define beat_count _a1.x
+#define bar_phase _a1.y
+#define onset _a1.z
+#define onset_kick _a1.w
+#define onset_snare _a2.x
+#define onset_hat _a2.y
+#define voice _a2.z
+#define voice_att _a2.w
+#define band1 _a3.x
+#define band2 _a3.y
+#define band3 _a3.z
+#define band4 _a3.w
+#define band5 _a4.x
+#define band6 _a4.y
+#define band7 _a4.z
+#define band8 _a4.w
+#define band1_att _a5.x
+#define band2_att _a5.y
+#define band3_att _a5.z
+#define band4_att _a5.w
+#define band5_att _a6.x
+#define band6_att _a6.y
+#define band7_att _a6.z
+#define band8_att _a6.w
+#define daw_play _a7.x
+#define daw_bpm _a7.y
+#define daw_pos _a7.z
+#define daw_time _a7.w
+#define daw_bar _a8.x
+#define daw_sig_num _a8.y
+#define daw_sig_den _a8.z
+
 #define q1 _qa.x
 #define q2 _qa.y
 #define q3 _qa.z
@@ -162,6 +201,7 @@ uniform float4x3 rot_rand4;
 #define q64 _qp.w
 
 #define aspect   _c0
+#define aspect_sd _c0
 
 // .xy = (w,h); .zw = (1/(float)w, 1/(float)h)
 #define texsize  _c7
@@ -199,9 +239,17 @@ uniform float4x3 rot_rand4;
 #define GetBlur2(uv) (tex2D(sampler_blur2,uv).xyz*_c5.z + _c5.w)
 #define GetBlur3(uv) (tex2D(sampler_blur3,uv).xyz*_c6.x + _c6.y)
 
-// Spectrum of the left channel (MilkDrop 3), 0..1. The position is 0..1, or a frequency in Hz.
-#define get_fft(pos) (tex2D(sampler_fft, float2(clamp((pos), 0.0, 1.0), 0.5)).x)
-#define get_fft_hz(freq) (tex2D(sampler_fft, float2(clamp((freq) / 24000.0, 0.0, 1.0), 0.5)).x)
+// Spectrum of the left channel (MilkDrop 3), 0..1, and its slowly falling peaks. The position is 0..1, or a frequency in Hz.
+#define HAS_FFT_PEAK 1
+#define get_fft(pos) (sqrt(tex2D(sampler_fft, float2(clamp((pos), 0.0, 1.0), 0.25)).x))
+#define get_fft_hz(freq) get_fft((freq) / 22050.0)
+#define get_fft_peak(pos) (sqrt(tex2D(sampler_fft, float2(clamp((pos), 0.0, 1.0), 0.75)).x))
+#define get_fft_peak_hz(freq) get_fft_peak((freq) / 22050.0)
+
+// Waveform (MilkDrop 3), -1..1. The position is 0..1.
+#define get_wave_left(pos) (tex2D(sampler_wave, float2(clamp((pos), 0.0, 1.0), 0.25)).x)
+#define get_wave_right(pos) (tex2D(sampler_wave, float2(clamp((pos), 0.0, 1.0), 0.75)).x)
+#define get_wave(pos) ((get_wave_left(pos) + get_wave_right(pos)) * 0.5)
 
 #define lum(x) (dot(x,float3(0.32,0.49,0.29)))
 #define tex2d tex2D

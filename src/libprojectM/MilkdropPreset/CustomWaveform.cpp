@@ -55,7 +55,7 @@ void CustomWaveform::Initialize(PresetFileParser& parsedFile, int index)
     m_g = parsedFile.GetFloat(wavecodePrefix + "g", m_g);
     m_b = parsedFile.GetFloat(wavecodePrefix + "b", m_b);
     m_a = parsedFile.GetFloat(wavecodePrefix + "a", m_a);
-
+    m_thickness = parsedFile.GetFloat(wavecodePrefix + "thickness", m_thickness);
 }
 
 void CustomWaveform::CompileCodeAndRunInitExpressions(const PerFrameContext& presetPerFrameContext)
@@ -158,6 +158,8 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
     }
 
     std::vector<ColoredPoint> pointsTransformed(sampleCount);
+    std::vector<float> thickness(sampleCount);
+    bool isSmooth{false};
 
     float const sampleMultiplicator = sampleCount > 1 ? 1.0f / static_cast<float>(sampleCount - 1) : 0.0f;
     for (int sample = 0; sample < sampleCount; sample++)
@@ -174,6 +176,9 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
         pointsTransformed[sample].g = Renderer::color_modulo(*m_perPointContext.g);
         pointsTransformed[sample].b = Renderer::color_modulo(*m_perPointContext.b);
         pointsTransformed[sample].a = Renderer::color_modulo(*m_perPointContext.a * opacity);
+
+        thickness[sample] = std::min(std::max(static_cast<float>(*m_perPointContext.thickness), 0.0f), 50.0f);
+        isSmooth = isSmooth || thickness[sample] > 0.0f;
     }
 
     std::vector<ColoredPoint> pointsSmoothed(sampleCount * 2);
@@ -198,6 +203,32 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
     m_presetState.untexturedShader.Bind();
     m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
     m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", (m_drawThick && m_useDots) ? 2.0f : 1.0f);
+
+    if (isSmooth)
+    {
+        // The smoothed line has an additional point after each original one.
+        std::vector<ThickLine::Vertex> line(smoothedVertexCount);
+        for (int i = 0; i < smoothedVertexCount; i++)
+        {
+            line[i].point = pointsSmoothed[i];
+            line[i].thickness = i % 2 == 0 ? thickness[i / 2] : (thickness[i / 2] + thickness[i / 2 + 1]) * 0.5f;
+        }
+
+        auto const width = m_presetState.renderContext.viewportSizeX;
+        auto const height = m_presetState.renderContext.viewportSizeY;
+        if (m_useDots)
+        {
+            m_thickLine.DrawDots(line, width, height);
+        }
+        else
+        {
+            m_thickLine.DrawLine(line, false, width, height);
+        }
+
+        Renderer::Shader::Unbind();
+        glDisable(GL_BLEND);
+        return;
+    }
 
     auto iterations = (m_drawThick && !m_useDots) ? 4 : 1;
 
@@ -263,7 +294,7 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
 void CustomWaveform::LoadPerFrameEvaluationVariables(const PerFrameContext& presetPerFrameContext)
 {
     m_perFrameContext.LoadStateVariables(m_presetState, presetPerFrameContext, *this);
-    m_perPointContext.LoadReadOnlyStateVariables(presetPerFrameContext);
+    m_perPointContext.LoadReadOnlyStateVariables(m_presetState, presetPerFrameContext);
 }
 
 void CustomWaveform::InitPerPointEvaluationVariables()
@@ -289,6 +320,7 @@ void CustomWaveform::LoadPerPointEvaluationVariables(float sample, float value1,
     *m_perPointContext.g = *m_perFrameContext.g;
     *m_perPointContext.b = *m_perFrameContext.b;
     *m_perPointContext.a = *m_perFrameContext.a;
+    *m_perPointContext.thickness = *m_perFrameContext.thickness;
 }
 
 int CustomWaveform::SmoothWave(const CustomWaveform::ColoredPoint* inputVertices,

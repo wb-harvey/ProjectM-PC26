@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ThickLine.hpp"
 #include "WaveformPerFrameContext.hpp"
 #include "WaveformPerPointContext.hpp"
 
@@ -93,6 +94,8 @@ private:
     bool m_spectrum{false}; //!< Spectrum data or PCM data.
     bool m_useDots{false}; //!< If non-zero, draw wave as dots instead of lines.
     bool m_drawThick{false}; //!< Draw thicker lines.
+    float m_thickness{0.0f}; //!< Width of a smooth line in pixels, MilkDrop 3 only. 0 draws the classic line.
+    ThickLine m_thickLine; //!< Draws smooth lines with any width.
     bool m_additive{false}; //!< Add color values together.
 
     PRJM_EVAL_F m_tValuesAfterInitCode[TVarCount]{};

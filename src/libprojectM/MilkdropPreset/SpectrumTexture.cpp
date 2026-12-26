@@ -14,55 +14,65 @@ void SpectrumTexture::Require()
         return;
     }
 
-    m_texture = std::make_shared<Renderer::Texture>("fft", static_cast<int>(m_values.size()), 1,
+    m_texture = std::make_shared<Renderer::Texture>("fft", static_cast<int>(m_values.size()), 2,
                                                     GL_R16F, GL_RED, GL_FLOAT, false);
     m_sampler = std::make_shared<Renderer::Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR);
 
     // The new texture has undefined contents.
-    m_texture->Bind(0);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_texture->Width(), 1, GL_RED, GL_FLOAT, m_values.data());
-    m_texture->Unbind(0);
+    Upload();
 }
 
-void SpectrumTexture::Update(const Audio::FrameAudioData& audioData, float attack, float decay)
+void SpectrumTexture::Update(const Audio::FrameAudioData& audioData, float attack, float decay, float peakSpeed, float peakHold, float secondsSinceLastFrame)
 {
     if (!m_texture)
     {
         return;
     }
 
-    Smooth(audioData.spectrumLeft, attack, decay, m_values);
+    Smooth(audioData.spectrumNormalized, attack, decay, secondsSinceLastFrame, m_values);
+    HoldPeaks(m_values, peakSpeed, peakHold, secondsSinceLastFrame, m_peaks, m_peakAges);
+    Upload();
+}
 
+void SpectrumTexture::Upload() const
+{
     m_texture->Bind(0);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_texture->Width(), 1, GL_RED, GL_FLOAT, m_values.data());
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 1, m_texture->Width(), 1, GL_RED, GL_FLOAT, m_peaks.data());
     m_texture->Unbind(0);
 }
 
-void SpectrumTexture::Smooth(const Spectrum& spectrum, float attack, float decay, Spectrum& values)
+void SpectrumTexture::Smooth(const Spectrum& spectrum, float attack, float decay, float secondsSinceLastFrame, Spectrum& values)
 {
-    constexpr int neighbors{3};
-    auto const count = static_cast<int>(spectrum.size());
+    // The speeds match MilkDrop 3.40 with the usual attack of 0.5 and decay of 0.7.
+    float const rise = 1.0f - std::pow(0.5f - 0.5f * std::min(std::max(attack, 0.0f), 1.0f), 60.0f * secondsSinceLastFrame);
+    float const fall = std::exp(-18.8f * (1.0f - std::min(std::max(decay, 0.0f), 1.0f)) * secondsSinceLastFrame);
 
-    float const loudest = std::max(0.001f, *std::max_element(spectrum.begin(), spectrum.end()));
-    float const rise = 0.5f + 0.5f * attack;
-    float const fall = 0.9f + 0.1f * decay;
-
-    for (int bar = 0; bar < count; bar++)
+    for (size_t bar = 0; bar < values.size(); bar++)
     {
-        // Only keep the louder part, and increase the contrast.
-        float value = spectrum[bar] / loudest;
-        value = value < 0.2f ? 0.0f : value * value;
+        values[bar] = spectrum[bar] > values[bar]
+                          ? values[bar] + (spectrum[bar] - values[bar]) * rise
+                          : std::max(spectrum[bar], values[bar] * fall);
+    }
+}
 
-        // Each bar pulls up the ones next to it.
-        for (int other = std::max(0, bar - neighbors); other <= std::min(count - 1, bar + neighbors); other++)
+void SpectrumTexture::HoldPeaks(const Spectrum& values, float peakSpeed, float peakHold, float secondsSinceLastFrame, Spectrum& peaks, Spectrum& ages)
+{
+    // With the usual speed of 0.5, a peak has lost nearly all of its height after a second.
+    float const fall = std::exp(-6.7f * std::min(std::max(peakSpeed, 0.0f), 1.0f) * secondsSinceLastFrame);
+
+    for (size_t bar = 0; bar < values.size(); bar++)
+    {
+        ages[bar] += secondsSinceLastFrame;
+        if (values[bar] >= peaks[bar])
         {
-            if (other != bar)
-            {
-                value = std::max(value, (1.0f - 0.25f * static_cast<float>(std::abs(other - bar))) * values[other]);
-            }
+            peaks[bar] = values[bar];
+            ages[bar] = 0.0f;
         }
-
-        values[bar] = value > values[bar] ? values[bar] + (value - values[bar]) * rise : values[bar] * fall;
+        else if (ages[bar] > peakHold)
+        {
+            peaks[bar] = std::max(values[bar], peaks[bar] * fall);
+        }
     }
 }
 

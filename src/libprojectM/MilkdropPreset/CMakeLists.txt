@@ -88,14 +88,20 @@ add_library(MilkdropPreset OBJECT
         PresetState.hpp
         ShapePerFrameContext.cpp
         ShapePerFrameContext.hpp
+        AudioVariables.cpp
+        AudioVariables.hpp
         SpectrumTexture.cpp
         SpectrumTexture.hpp
         Sprite.cpp
+        ThickLine.cpp
+        ThickLine.hpp
         Sprite.hpp
         VideoEcho.cpp
         VideoEcho.hpp
         Waveform.cpp
         Waveform.hpp
+        WaveTexture.cpp
+        WaveTexture.hpp
         WaveformMode.hpp
         WaveformPerFrameContext.cpp
         WaveformPerFrameContext.hpp

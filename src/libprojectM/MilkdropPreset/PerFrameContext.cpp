@@ -33,6 +33,8 @@ void PerFrameContext::RegisterBuiltinVariables()
 {
     projectm_eval_context_reset_variables(perFrameCodeContext);
 
+    audioVariables.Register(perFrameCodeContext);
+
     REG_VAR(zoom);
     REG_VAR(zoomexp);
     REG_VAR(rot);
@@ -91,6 +93,7 @@ void PerFrameContext::RegisterBuiltinVariables()
     REG_VAR(echo_orient);
     REG_VAR(wave_usedots);
     REG_VAR(wave_thick);
+    REG_VAR(wave_thickness);
     REG_VAR(wave_additive);
     REG_VAR(wave_brighten);
     REG_VAR(darken_center);
@@ -172,6 +175,7 @@ void PerFrameContext::LoadStateVariables(PresetState& state)
     *bass_att = static_cast<PRJM_EVAL_F>(state.audioData.bassAtt);
     *mid_att = static_cast<PRJM_EVAL_F>(state.audioData.midAtt);
     *treb_att = static_cast<PRJM_EVAL_F>(state.audioData.trebAtt);
+    audioVariables.Load(state.audioData.extra, state.ownAudioNames);
     *frame = static_cast<PRJM_EVAL_F>(state.renderContext.frame);
     for (int q = 0; q < QVarCount; q++)
     {
@@ -211,6 +215,7 @@ void PerFrameContext::LoadStateVariables(PresetState& state)
     *echo_orient = static_cast<PRJM_EVAL_F>(state.videoEchoOrientation);
     *wave_usedots = static_cast<PRJM_EVAL_F>(state.waveDots);
     *wave_thick = static_cast<PRJM_EVAL_F>(state.waveThick);
+    *wave_thickness = static_cast<PRJM_EVAL_F>(state.waveThickness);
     *wave_additive = static_cast<PRJM_EVAL_F>(state.additiveWaves);
     *wave_brighten = static_cast<PRJM_EVAL_F>(state.maximizeWaveColor);
     *darken_center = static_cast<PRJM_EVAL_F>(state.darkenCenter);

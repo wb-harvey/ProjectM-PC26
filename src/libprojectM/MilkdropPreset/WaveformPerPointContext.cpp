@@ -35,6 +35,8 @@ void WaveformPerPointContext::RegisterBuiltinVariables()
 {
     projectm_eval_context_reset_variables(perPointCodeContext);
 
+    audioVariables.Register(perPointCodeContext);
+
     REG_VAR(time);
     REG_VAR(fps);
     REG_VAR(frame);
@@ -67,9 +69,10 @@ void WaveformPerPointContext::RegisterBuiltinVariables()
     REG_VAR(g);
     REG_VAR(b);
     REG_VAR(a);
+    REG_VAR(thickness);
 }
 
-void WaveformPerPointContext::LoadReadOnlyStateVariables(const PerFrameContext& presetPerFrameContext)
+void WaveformPerPointContext::LoadReadOnlyStateVariables(const PresetState& state, const PerFrameContext& presetPerFrameContext)
 {
     *time = *presetPerFrameContext.time;
     *frame = *presetPerFrameContext.frame;
@@ -81,6 +84,7 @@ void WaveformPerPointContext::LoadReadOnlyStateVariables(const PerFrameContext& 
     *bass_att = *presetPerFrameContext.bass_att;
     *mid_att = *presetPerFrameContext.mid_att;
     *treb_att = *presetPerFrameContext.treb_att;
+    audioVariables.Load(state.audioData.extra, state.ownAudioNames);
 }
 
 void WaveformPerPointContext::CompilePerPointCode(const std::string& perPointCode,

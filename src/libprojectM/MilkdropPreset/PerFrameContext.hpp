@@ -82,6 +82,7 @@ public:
     PRJM_EVAL_F* bass_att{};
     PRJM_EVAL_F* mid_att{};
     PRJM_EVAL_F* treb_att{};
+    AudioVariables audioVariables; //!< Beat, onset, band and voice values.
     PRJM_EVAL_F* wave_a{};
     PRJM_EVAL_F* wave_r{};
     PRJM_EVAL_F* wave_g{};
@@ -118,6 +119,7 @@ public:
     PRJM_EVAL_F* echo_orient{};
     PRJM_EVAL_F* wave_usedots{};
     PRJM_EVAL_F* wave_thick{};
+    PRJM_EVAL_F* wave_thickness{};
     PRJM_EVAL_F* wave_additive{};
     PRJM_EVAL_F* wave_brighten{};
     PRJM_EVAL_F* darken_center{};

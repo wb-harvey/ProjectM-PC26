@@ -81,6 +81,12 @@ private:
     void GetReferencedSamplers(const std::string& program);
 
     /**
+     * @brief Removes the declarations of samplers, but keeps them as parameters of functions.
+     * @param program The program code to work on.
+     */
+    static void RemoveSamplerDeclarations(std::string& program);
+
+    /**
      * @brief Translates the HLSL shader into GLSL.
      * @param presetState The preset state to pull the blur textures from.
      * @param program The shader to transpile.

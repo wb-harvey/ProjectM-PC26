@@ -149,9 +149,6 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
     m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjectionFlipped);
     m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
 
-    glBindVertexArray(m_vaoID);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
-
     // Additive wave drawing (vice overwrite)
     glEnable(GL_BLEND);
     if (additive)
@@ -163,7 +160,38 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
 
-    SetColor(presetPerFrameContext, opacity);
+    auto const color = Color(presetPerFrameContext, opacity);
+
+    auto const thickness = std::min(static_cast<float>(*presetPerFrameContext.wave_thickness), 50.0f);
+    if (thickness > 0.0f)
+    {
+        for (auto const& smoothedWave : smoothedVertices)
+        {
+            std::vector<ThickLine::Vertex> line;
+            line.reserve(smoothedWave.size());
+            for (auto const& point : smoothedWave)
+            {
+                line.push_back({{point.x, point.y, color[0], color[1], color[2], color[3]}, thickness});
+            }
+            if (useDots)
+            {
+                m_thickLine.DrawDots(line, m_presetState.renderContext.viewportSizeX, m_presetState.renderContext.viewportSizeY);
+            }
+            else if (!line.empty())
+            {
+                m_thickLine.DrawLine(line, isLoop, m_presetState.renderContext.viewportSizeX, m_presetState.renderContext.viewportSizeY);
+            }
+        }
+
+        glDisable(GL_BLEND);
+        Renderer::Shader::Unbind();
+        return;
+    }
+
+    glVertexAttrib4f(1, color[0], color[1], color[2], color[3]);
+
+    glBindVertexArray(m_vaoID);
+    glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
 
     for (auto& smoothedWave : smoothedVertices)
     {
@@ -276,7 +304,7 @@ auto Waveform::Opacity(const PerFrameContext& presetPerFrameContext, WaveformMod
     return std::min(std::max(opacity, 0.0f), 1.0f);
 }
 
-void Waveform::SetColor(const PerFrameContext& presetPerFrameContext, float opacity)
+auto Waveform::Color(const PerFrameContext& presetPerFrameContext, float opacity) -> std::array<float, 4>
 {
     //wave color brightening
     //
@@ -307,7 +335,7 @@ void Waveform::SetColor(const PerFrameContext& presetPerFrameContext, float opac
         }
     }
 
-    glVertexAttrib4f(1, waveR, waveG, waveB, opacity);
+    return {{waveR, waveG, waveB, opacity}};
 }
 
 } // namespace MilkdropPreset

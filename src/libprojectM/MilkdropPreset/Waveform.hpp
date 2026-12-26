@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Constants.hpp"
+#include "ThickLine.hpp"
 #include "WaveformMode.hpp"
 
 #include "Waveforms/WaveformMath.hpp"
@@ -60,11 +61,11 @@ private:
     auto ModulateOpacityByVolume(float opacity) const -> float;
 
     /**
-     * @brief Sets the color, brightened if the preset wants this.
+     * @brief Returns the color, brightened if the preset wants this.
      * @param presetPerFrameContext The per-frame context variables.
      * @param opacity The opacity.
      */
-    static void SetColor(const PerFrameContext& presetPerFrameContext, float opacity);
+    static auto Color(const PerFrameContext& presetPerFrameContext, float opacity) -> std::array<float, 4>;
 
     /**
      * @brief Draws the finished vertices.
@@ -76,6 +77,8 @@ private:
     void DrawVertices(const PerFrameContext& presetPerFrameContext, VertexLists& smoothedVertices, bool isLoop, float opacity);
 
     PresetState& m_presetState; //!< The preset state.
+
+    ThickLine m_thickLine; //!< Draws smooth lines with any width.
 
     WaveformMode m_mode{WaveformMode::Circle}; //!< Line drawing mode.
 

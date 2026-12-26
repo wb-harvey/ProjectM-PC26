@@ -24,5 +24,7 @@ foreach ($a in $(if ($Arch -eq 'both') { 'x64', 'x86' } else { $Arch })) {
     & $cmake --build $out --config Release --parallel $Jobs --target install
     if ($LASTEXITCODE) { throw "Build $a failed ($LASTEXITCODE)" }
     Copy-Item "$deps/installed/$triplet/bin/glew32.dll" "$out/install/bin" -Force
+    # (their terms: these go with the library)
+    Copy-Item "$root/LICENSE.txt", "$root/MILKDROP2-LICENSE.txt" "$out/install/bin" -Force
     Write-Host "Done: $out/install/bin/projectM-4.dll"
 }

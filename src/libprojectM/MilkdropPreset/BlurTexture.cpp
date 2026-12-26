@@ -76,18 +76,18 @@ auto BlurTexture::GetDescriptorsForBlurLevel(BlurTexture::BlurLevel blurLevel) c
 
     if (blurLevel == BlurLevel::Blur3)
     {
-        descriptors.emplace_back(m_blurTextures[1], m_blurSampler, m_blurTextures[1]->Name(), std::string());
-        descriptors.emplace_back(m_blurTextures[3], m_blurSampler, m_blurTextures[3]->Name(), std::string());
-        descriptors.emplace_back(m_blurTextures[5], m_blurSampler, m_blurTextures[5]->Name(), std::string());
+        descriptors.emplace_back(m_blurTextures[1], m_blurSampler, m_blurTextures[1]->Name(), m_blurTextures[1]->Name());
+        descriptors.emplace_back(m_blurTextures[3], m_blurSampler, m_blurTextures[3]->Name(), m_blurTextures[3]->Name());
+        descriptors.emplace_back(m_blurTextures[5], m_blurSampler, m_blurTextures[5]->Name(), m_blurTextures[5]->Name());
     }
     if (blurLevel == BlurLevel::Blur2)
     {
-        descriptors.emplace_back(m_blurTextures[1], m_blurSampler, m_blurTextures[1]->Name(), std::string());
-        descriptors.emplace_back(m_blurTextures[3], m_blurSampler, m_blurTextures[3]->Name(), std::string());
+        descriptors.emplace_back(m_blurTextures[1], m_blurSampler, m_blurTextures[1]->Name(), m_blurTextures[1]->Name());
+        descriptors.emplace_back(m_blurTextures[3], m_blurSampler, m_blurTextures[3]->Name(), m_blurTextures[3]->Name());
     }
     if (blurLevel == BlurLevel::Blur1)
     {
-        descriptors.emplace_back(m_blurTextures[1], m_blurSampler, m_blurTextures[1]->Name(), std::string());
+        descriptors.emplace_back(m_blurTextures[1], m_blurSampler, m_blurTextures[1]->Name(), m_blurTextures[1]->Name());
     }
 
     return descriptors;
@@ -267,7 +267,11 @@ void BlurTexture::Bind(GLint& unit, Renderer::Shader& shader) const
         if (i % 2 == 1)
         {
             m_blurTextures[i]->Bind(unit, m_blurSampler);
-            shader.SetUniformInt(std::string("sampler_blur" + std::to_string(i / 2 + 1)).c_str(), unit);
+            auto const number = std::to_string(i / 2 + 1);
+            auto const width = static_cast<float>(m_blurTextures[i]->Width());
+            auto const height = static_cast<float>(m_blurTextures[i]->Height());
+            shader.SetUniformInt(std::string("sampler_blur" + number).c_str(), unit);
+            shader.SetUniformFloat4(std::string("texsize_blur" + number).c_str(), {width, height, 1.0f / width, 1.0f / height});
             unit++;
         }
     }

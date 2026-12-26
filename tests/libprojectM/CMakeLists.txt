@@ -1,6 +1,8 @@
 find_package(GTest 1.10 REQUIRED NO_MODULE)
 
 add_executable(projectM-unittest
+        AudioVariablesTest.cpp
+        BeatDetectorTest.cpp
         BlendPatternTest.cpp
         DoublePresetFileTest.cpp
         HLSLParserTest.cpp

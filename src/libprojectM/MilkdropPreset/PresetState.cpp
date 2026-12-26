@@ -26,6 +26,12 @@ void PresetState::UpdatePixelAlignedProjections()
     pixelAlignedProjectionFlipped = alignment * orthogonalProjectionFlipped;
 }
 
+void PresetState::UpdateAudioTextures()
+{
+    spectrumTexture.Update(audioData, fftAttack, fftDecay, fftPeak, fftPeakHold, audioData.secondsSinceLastFrame);
+    waveTexture.Update(audioData);
+}
+
 PresetState::PresetState()
     : globalMemory(projectm_eval_memory_buffer_create())
 {
@@ -74,12 +80,15 @@ void PresetState::Initialize(PresetFileParser& parsedFile)
     blur1EdgeDarken = parsedFile.GetFloat("b1ed", blur1EdgeDarken);
     fftAttack = parsedFile.GetFloat("FFTAttack", fftAttack);
     fftDecay = parsedFile.GetFloat("FFTDecay", fftDecay);
+    fftPeak = parsedFile.GetFloat("FFTPeak", fftPeak);
+    fftPeakHold = parsedFile.GetFloat("FFTPeakHold", fftPeakHold);
 
     // Wave:
     waveMode = parsedFile.GetInt("nWaveMode", waveMode);
     additiveWaves = parsedFile.GetBool("bAdditiveWaves", additiveWaves);
     waveDots = parsedFile.GetBool("bWaveDots", waveDots);
     waveThick = parsedFile.GetBool("bWaveThick", waveThick);
+    waveThickness = parsedFile.GetFloat("fWaveThickness", waveThickness);
     modWaveAlphaByvolume = parsedFile.GetBool("bModWaveAlphaByVolume", modWaveAlphaByvolume);
     maximizeWaveColor = parsedFile.GetBool("bMaximizeWaveColor", maximizeWaveColor);
     waveAlpha = parsedFile.GetFloat("fWaveAlpha", waveAlpha);
@@ -172,6 +181,16 @@ void PresetState::Initialize(PresetFileParser& parsedFile)
         std::string const shapePrefix = "shape_" + std::to_string(i) + "_";
         customShapeInitCode[i] = parsedFile.GetExpressionCode(shapePrefix + "init");
         customShapePerFrameCode[i] = parsedFile.GetExpressionCode(shapePrefix + "per_frame");
+    }
+
+    // Some presets use the names of the audio variables for their own values.
+    ownAudioNames = AudioVariables::FindAssigned(perFrameInitCode) | AudioVariables::FindAssigned(perFrameCode) | AudioVariables::FindAssigned(perPixelCode);
+    for (auto const* codes : {&customWaveInitCode, &customWavePerFrameCode, &customWavePerPointCode, &customShapeInitCode, &customShapePerFrameCode})
+    {
+        for (auto const& code : *codes)
+        {
+            ownAudioNames |= AudioVariables::FindAssigned(code);
+        }
     }
 
     // Shader code:

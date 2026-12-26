@@ -7,8 +7,10 @@
 
 #include "Constants.hpp"
 
+#include "AudioVariables.hpp"
 #include "BlurTexture.hpp"
 #include "SpectrumTexture.hpp"
+#include "WaveTexture.hpp"
 
 #include <Audio/FrameAudioData.hpp>
 
@@ -63,6 +65,7 @@ public:
     BlendableFloat waveSmoothing{0.75f};
     bool waveDots{false};
     bool waveThick{false};
+    float waveThickness{0.0f}; //!< Width of a smooth line in pixels, MilkDrop 3 only. 0 draws the classic line.
     BlendableFloat waveParam{0.0f};
     bool modWaveAlphaByvolume{false};
     BlendableFloat modWaveAlphaStart{0.75f};
@@ -122,6 +125,8 @@ public:
     BlendableFloat blur1EdgeDarken{0.25f};
     float fftAttack{0.5f}; //!< How fast rising bars of the spectrum are followed in get_fft(), MilkDrop 3 only.
     float fftDecay{0.7f};  //!< How slowly bars of the spectrum fall in get_fft(), MilkDrop 3 only.
+    float fftPeak{0.5f};       //!< How fast the peaks fall in get_fft_peak(), MilkDrop 3 only.
+    float fftPeakHold{0.75f};  //!< How long a peak stays before it falls, in seconds, MilkDrop 3 only.
 
     int presetVersion{100};        //!< Value of MILKDROP_PRESET_VERSION in preset files.
     int warpShaderVersion{2};      //!< PSVERSION or PSVERSION_WARP.
@@ -147,6 +152,8 @@ public:
     std::array<std::string, CustomShapeCount> customShapeInitCode;     //!< Custom shape init code, run once on load.
     std::array<std::string, CustomShapeCount> customShapePerFrameCode; //!< Custom shape per-frame code, run once per shape instance.
 
+    AudioVariables::Names ownAudioNames; //!< Names of the audio variables which the preset uses for its own values.
+
     std::string warpShader;      //!< Warp shader code.
     std::string compositeShader; //!< Composite shader code.
 
@@ -156,11 +163,17 @@ public:
     std::weak_ptr<Renderer::Texture> mainTexture; //!< A weak reference to the main texture in the preset framebuffer.
     BlurTexture blurTexture;                      //!< The blur textures used in this preset. Contents depend on the shader code using GetBlurX().
     SpectrumTexture spectrumTexture;              //!< The audio spectrum, only used by shaders with get_fft().
+    WaveTexture waveTexture;                      //!< The audio waveform, only used by shaders with get_wave().
 
     std::map<int, Renderer::TextureSamplerDescriptor> randomTextureDescriptors; //!< Descriptors for random texture IDs. Should be the same across both warp and comp shaders.
 
     static const glm::mat4 orthogonalProjection;        //!< Projection matrix that transforms DirectX screen-space coordinates into the OpenGL coordinate frame.
     static const glm::mat4 orthogonalProjectionFlipped; //!< Projection matrix that transforms DirectX screen-space coordinates into the OpenGL coordinate frame.
+
+    /**
+     * @brief Updates the textures with audio data for the current frame.
+     */
+    void UpdateAudioTextures();
 
     /**
      * @brief Updates the pixel-aligned projection matrices for the current viewport size.

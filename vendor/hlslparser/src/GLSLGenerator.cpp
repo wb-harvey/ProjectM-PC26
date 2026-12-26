@@ -129,6 +129,37 @@ static bool IsNonZeroLiteral(const HLSLExpression* expression)
     return literal->type == HLSLBaseType_Float ? literal->fValue != 0.0f : literal->iValue != 0;
 }
 
+/* True if the value is known at compile time: numbers, and vectors made of numbers. */
+static bool IsConstantValue(const HLSLExpression* expression)
+{
+    switch (expression->nodeType)
+    {
+        case HLSLNodeType_LiteralExpression:
+            return true;
+
+        case HLSLNodeType_UnaryExpression: {
+            const HLSLUnaryExpression* unary = static_cast<const HLSLUnaryExpression*>(expression);
+            return (unary->unaryOp == HLSLUnaryOp_Negative || unary->unaryOp == HLSLUnaryOp_Positive) && IsConstantValue(unary->expression);
+        }
+
+        case HLSLNodeType_CastingExpression:
+            return IsConstantValue(static_cast<const HLSLCastingExpression*>(expression)->expression);
+
+        case HLSLNodeType_ConstructorExpression:
+            for (const HLSLExpression* argument = static_cast<const HLSLConstructorExpression*>(expression)->argument; argument != NULL; argument = argument->nextExpression)
+            {
+                if (!IsConstantValue(argument))
+                {
+                    return false;
+                }
+            }
+            return true;
+
+        default:
+            return false;
+    }
+}
+
 /* True if the expression can be written twice without repeating a side effect. */
 static bool IsSimpleLValue(const HLSLExpression* expression)
 {
@@ -174,6 +205,7 @@ GLSLGenerator::GLSLGenerator() :
     m_asinFunction[0]           = 0;
     m_altMultFunction[0]        = 0;
     m_altDivFunction[0]         = 0;
+    m_constantDivFunction[0]    = 0;
     m_altNormalizeFunction[0]   = 0;
     m_altPowFunction[0]         = 0;
     m_oddPowFunction[0]         = 0;
@@ -210,6 +242,7 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
 	ChooseUniqueName( "asin", m_asinFunction, sizeof( m_asinFunction ) );
 	ChooseUniqueName( "mult", m_altMultFunction, sizeof( m_altMultFunction ) );
 	ChooseUniqueName( "divd", m_altDivFunction, sizeof( m_altDivFunction ) );
+	ChooseUniqueName( "divc", m_constantDivFunction, sizeof( m_constantDivFunction ) );
 	ChooseUniqueName( "normalize_dx", m_altNormalizeFunction, sizeof( m_altNormalizeFunction ) );
 	ChooseUniqueName( "pow_dx", m_altPowFunction, sizeof( m_altPowFunction ) );
 	ChooseUniqueName( "pow_odd", m_oddPowFunction, sizeof( m_oddPowFunction ) );
@@ -504,6 +537,8 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
          * Dividing by zero returns a very large number instead of infinity, because GLSL's own
          * operations (matrix products, dot(), mix()) would turn "infinity * 0" into NaN again. */
         m_writer.WriteLine(0, "float %s(float x, float y) { return (x == 0.0) ? 0.0 : ((y == 0.0) ? x * 1.0e30 : x / y); }", m_altDivFunction);
+        /* If the divisor is a constant zero, Direct3D's compiler already replaces the result with 0. */
+        m_writer.WriteLine(0, "float %s(float x, float y) { return (y == 0.0) ? 0.0 : x / y; }", m_constantDivFunction);
         /* normalize() is x * rsq(dot(x, x)), so a zero vector stays zero. */
         m_writer.WriteLine(0, "float %s(float x) { return sign(x); }", m_altNormalizeFunction);
         /* pow() is exp2(y * log2(x)), so an exponent of 0 always results in 1. */
@@ -515,6 +550,7 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         for (int size = 2; size <= 4; ++size)
         {
             std::string div;
+            std::string constantDiv;
             std::string power;
             std::string oddPower;
             std::string vectorPower;
@@ -524,11 +560,13 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
                 std::string const divArgs = std::string(args).replace(args.find("%s"), 2, m_altDivFunction);
                 std::string const powArgs = std::string(args).replace(args.find("%s"), 2, m_altPowFunction);
                 div += divArgs;
+                constantDiv += std::string(args).replace(args.find("%s"), 2, m_constantDivFunction);
                 power += powArgs;
                 oddPower += std::string(args).replace(args.find("%s"), 2, m_oddPowFunction);
                 vectorPower += std::string(args).replace(args.find("%s"), 2, m_vectorPowFunction);
             }
             m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_altDivFunction, size, size, size, div.c_str());
+            m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_constantDivFunction, size, size, size, constantDiv.c_str());
             m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_altPowFunction, size, size, size, power.c_str());
             m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_oddPowFunction, size, size, size, oddPower.c_str());
             m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_vectorPowFunction, size, size, size, vectorPower.c_str());
@@ -878,7 +916,7 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
                     else if (binaryExpression->binaryOp == HLSLBinaryOp_Div &&
                              IsFloatVectorOrScalar(binaryExpression->expressionType) &&
                              !IsNonZeroLiteral(binaryExpression->expression2)) {
-                        m_writer.Write("%s(", m_altDivFunction);
+                        m_writer.Write("%s(", IsConstantValue(binaryExpression->expression2) ? m_constantDivFunction : m_altDivFunction);
                         OutputExpression(binaryExpression->expression1, dstType1);
                         m_writer.Write(", ");
                         OutputExpression(binaryExpression->expression2, dstType2);
@@ -892,7 +930,9 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
                              IsSimpleLValue(binaryExpression->expression1)) {
                         m_writer.Write("(");
                         OutputExpression(binaryExpression->expression1);
-                        m_writer.Write(" = %s(", binaryExpression->binaryOp == HLSLBinaryOp_MulAssign ? m_altMultFunction : m_altDivFunction);
+                        m_writer.Write(" = %s(", binaryExpression->binaryOp == HLSLBinaryOp_MulAssign      ? m_altMultFunction
+                                                 : IsConstantValue(binaryExpression->expression2) ? m_constantDivFunction
+                                                                                                  : m_altDivFunction);
                         OutputExpression(binaryExpression->expression1);
                         m_writer.Write(", ");
                         OutputExpression(binaryExpression->expression2, dstType2);

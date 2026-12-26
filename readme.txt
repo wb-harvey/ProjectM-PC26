@@ -100,6 +100,10 @@ compiler and with Microsoft's Direct3D 9 shader compiler. Test collection:
 - Equations: MilkDrop's compiler and the one used here agree on all 71,901
   equation blocks. Both reject the same 6, which are typing mistakes in the
   presets.
+- MilkDrop 3.40: all of the 464 unlocked presets that come with it draw. For
+  16 of them, the pictures were compared side by side with the same music,
+  and the spectrum was compared with test tones. The tempo, hit and voice
+  values follow its manual, but are calculated in projectM's own way.
 - Shaders: 2 presets have a shader that does not compile. Microsoft's
   compiler rejects those two as well.
 - Shader results: with the same input, 15,866 of 15,895 shaders gave the same
@@ -142,6 +146,10 @@ LICENSE AND CREDITS
 ProjectM-PC26 has the same license as projectM: GNU Lesser General Public
 License, version 2.1. See LICENSE.txt. The files were changed from the
 original in December 2026; changelog.md lists what was changed.
+
+The sound analysis contains code from MilkDrop 2, Copyright 2005-2013
+Nullsoft, Inc. Its license is in MILKDROP2-LICENSE.txt. That file has to go
+with the library wherever it is distributed.
 
 projectM is the work of the projectM team, see AUTHORS.txt. MilkDrop was
 created by Ryan Geiss. This fork is not made or supported by the projectM

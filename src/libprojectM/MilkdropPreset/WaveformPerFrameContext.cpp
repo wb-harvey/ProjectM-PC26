@@ -35,6 +35,8 @@ void WaveformPerFrameContext::RegisterBuiltinVariables()
 {
     projectm_eval_context_reset_variables(perFrameCodeContext);
 
+    audioVariables.Register(perFrameCodeContext);
+
     REG_VAR(time);
     REG_VAR(fps);
     REG_VAR(frame);
@@ -63,6 +65,7 @@ void WaveformPerFrameContext::RegisterBuiltinVariables()
     REG_VAR(b);
     REG_VAR(a);
     REG_VAR(samples);
+    REG_VAR(thickness);
 }
 
 void WaveformPerFrameContext::LoadStateVariables(PresetState& state, const PerFrameContext& presetPerFrameContext, CustomWaveform& waveform)
@@ -77,6 +80,7 @@ void WaveformPerFrameContext::LoadStateVariables(PresetState& state, const PerFr
     *bass_att = static_cast<double>(state.audioData.bassAtt);
     *mid_att = static_cast<double>(state.audioData.midAtt);
     *treb_att = static_cast<double>(state.audioData.trebAtt);
+    audioVariables.Load(state.audioData.extra, state.ownAudioNames);
 
     for (int q = 0; q < QVarCount; q++)
     {
@@ -93,6 +97,7 @@ void WaveformPerFrameContext::LoadStateVariables(PresetState& state, const PerFr
     *b = static_cast<double>(waveform.m_b);
     *a = static_cast<double>(waveform.m_a);
     *samples = static_cast<double>(waveform.m_samples);
+    *thickness = static_cast<double>(waveform.m_thickness);
 }
 
 void WaveformPerFrameContext::EvaluateInitCode(const std::string& perFrameInitCode,

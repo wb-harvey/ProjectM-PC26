@@ -1,6 +1,8 @@
 
 add_library(Audio OBJECT
         AudioConstants.hpp
+        BeatDetector.cpp
+        BeatDetector.hpp
         MilkdropFFT.cpp
         MilkdropFFT.hpp
         FrameAudioData.hpp

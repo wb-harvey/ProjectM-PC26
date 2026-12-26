@@ -111,6 +111,16 @@ void MilkdropShader::LoadTexturesAndCompile(PresetState& presetState)
             continue;
         }
 
+        if (lowerCaseName == "wave")
+        {
+            presetState.waveTexture.Require();
+            m_textureSamplerDescriptors.emplace_back(presetState.waveTexture.Texture(),
+                                                     presetState.waveTexture.Sampler(),
+                                                     name,
+                                                     name);
+            continue;
+        }
+
         // Random textures need special treatment.
         if (lowerCaseName.length() >= 6 &&
             lowerCaseName.substr(0, 4) == "rand" && std::isdigit(lowerCaseName.at(4), loc) && std::isdigit(lowerCaseName.at(5), loc))
@@ -254,6 +264,13 @@ void MilkdropShader::LoadVariables(const PresetState& presetState, const PerFram
                                        mouse.mouseY < 0.0f ? -1.0f : 1.0f - mouse.mouseY,
                                        mouse.mouseDown ? 1.0f : 0.0f,
                                        mouse.mouseReleased ? 1.0f : 0.0f});
+
+    auto const& extra = presetState.audioData.extra;
+    for (size_t i = 0; i < Audio::ExtraValueCount; i += 4)
+    {
+        // The values are packed in the order of the enumeration, see the macros in the shader header.
+        m_shader.SetUniformFloat4(("_a" + std::to_string(i / 4)).c_str(), {extra[i], extra[i + 1], extra[i + 2], extra[i + 3]});
+    }
 
     std::array<glm::mat4, 24> tempMatrices{};
 
@@ -598,6 +615,10 @@ void MilkdropShader::GetReferencedSamplers(const std::string& program)
     {
         m_samplerNames.insert("fft");
     }
+    if (stripped.find("get_wave") != std::string::npos)
+    {
+        m_samplerNames.insert("wave");
+    }
 
     if (stripped.find("GetBlur3") != std::string::npos)
     {
@@ -615,6 +636,37 @@ void MilkdropShader::GetReferencedSamplers(const std::string& program)
     {
         m_maxBlurLevelRequired = BlurTexture::BlurLevel::None;
     }
+}
+
+void MilkdropShader::RemoveSamplerDeclarations(std::string& program)
+{
+    static const std::regex declaration("sampler(2D|3D|)(\\s+|\\().*", std::regex::optimize);
+    static const std::regex parameter("sampler(2D|3D|)\\s+\\w+\\s*[,)]", std::regex::optimize);
+
+    std::string result;
+    auto position = program.cbegin();
+    std::smatch match;
+    while (std::regex_search(position, program.cend(), match, declaration))
+    {
+        result.append(position, match[0].first);
+
+        // A function can also have a sampler as a parameter, which has to stay.
+        auto const before = result.find_last_not_of(" \t\r\n");
+        std::smatch parameterMatch;
+        if (before != std::string::npos && (result[before] == '(' || result[before] == ',') &&
+            std::regex_search(match[0].first, program.cend(), parameterMatch, parameter, std::regex_constants::match_continuous))
+        {
+            // GLSL has no "sampler" without the dimensions.
+            result.append(match[1].length() > 0 ? "sampler" + match[1].str() : "sampler2D");
+            position = match[1].second;
+            continue;
+        }
+
+        position = match[0].second;
+    }
+    result.append(position, program.cend());
+
+    program = std::move(result);
 }
 
 void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::string& program)
@@ -639,11 +691,8 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
     }
 
     // Remove previous shader declarations
+    RemoveSamplerDeclarations(sourcePreprocessed);
     std::smatch matches;
-    while (std::regex_search(sourcePreprocessed, matches, std::regex("sampler(2D|3D|)(\\s+|\\().*")))
-    {
-        sourcePreprocessed.replace(matches.position(), matches.length(), "");
-    }
 
     // Remove previous texsize declarations
     while (std::regex_search(sourcePreprocessed, matches, std::regex("float4\\s+texsize_.*")))
@@ -668,7 +717,7 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
     for (const auto& desc : presetState.blurTexture.GetDescriptorsForBlurLevel(m_maxBlurLevelRequired))
     {
         samplerDeclarations.insert(desc.SamplerDeclaration());
-        // No texsize_blur1 etc.
+        texSizeDeclarations.insert(desc.TexSizeDeclaration());
     }
     for (const auto& desc : m_textureSamplerDescriptors)
     {

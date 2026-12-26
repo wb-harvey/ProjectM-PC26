@@ -8,7 +8,30 @@ programming interface is that of libprojectM 4 and the library file is named `pr
 
 ## After 4.8.11
 
-Closes the gap to MilkDrop 3.37. The version number is still 4.8.11.
+Closes the gap to MilkDrop 3.37, and follows the changes of MilkDrop 3.40. The version number is still 4.8.11.
+
+### Changed and added for MilkDrop 3.40
+
+- `get_fft()` returns the square root of the value, and `get_fft_hz()` ends at 22,050 Hz. The spectrum behind it is now
+  a plain one, relative to the average loudness of the last seconds, instead of relative to the loudest frequency with
+  more weight on the high ones. The numbers were measured in MilkDrop 3.40 with known sounds, and the bars of the
+  equalizer presets have the same height as there.
+- `get_fft_peak()` and `get_fft_peak_hz()` with the settings `FFTPeak` and `FFTPeakHold`, and `get_wave()`,
+  `get_wave_left()` and `get_wave_right()` in shaders. Also the name `aspect_sd`.
+- The variables `beat_pulse`, `beat_phase`, `beat_bpm`, `beat_conf`, `beat_count`, `bar_phase`, `onset`, `onset_kick`,
+  `onset_snare`, `onset_hat`, `band1` to `band8` (also with `_att`), `voice` and `voice_att`, in equations and shaders.
+  Their meaning follows the MilkDrop manual, but the detection is projectM's own, so the values are not identical.
+  `voice` is only an estimate. If a preset assigns one of these names itself, its own value is kept.
+- The `daw_` variables exist, but there is no connection to a music program: they are 0, with a 4/4 signature.
+- Smooth lines and soft dots with a width in pixels: `fWaveThickness` and `wave_thickness` for the simple waveform,
+  `thickness` for custom waves, also for each point.
+- Not supported: `.milk3` files, drawing waves into another layer, 3D waves and shapes, HDR and the webcam.
+
+### Fixed: shaders
+
+- Functions with a sampler as a parameter, like `float3 Smooth(sampler2D s, float2 p)`.
+- `texsize_blur1`, `texsize_blur2` and `texsize_blur3`.
+- A division by a constant zero, as in `ret /= float3(1.0, -1.0, 0.0)`, results in 0 as with Direct3D's compiler.
 
 ### Added: double presets
 

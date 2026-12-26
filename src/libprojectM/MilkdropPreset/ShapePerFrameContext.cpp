@@ -35,6 +35,8 @@ void ShapePerFrameContext::RegisterBuiltinVariables()
 {
     projectm_eval_context_reset_variables(perFrameCodeContext);
 
+    audioVariables.Register(perFrameCodeContext);
+
     REG_VAR(time);
     REG_VAR(fps);
     REG_VAR(frame);
@@ -97,6 +99,7 @@ void ShapePerFrameContext::LoadStateVariables(const PresetState& state,
     *bass_att = static_cast<double>(state.audioData.bassAtt);
     *mid_att = static_cast<double>(state.audioData.midAtt);
     *treb_att = static_cast<double>(state.audioData.trebAtt);
+    audioVariables.Load(state.audioData.extra, state.ownAudioNames);
 
     for (int q = 0; q < QVarCount; q++)
     {

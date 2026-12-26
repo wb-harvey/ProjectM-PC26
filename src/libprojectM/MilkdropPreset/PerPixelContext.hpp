@@ -78,6 +78,7 @@ public:
     PRJM_EVAL_F* bass_att{};
     PRJM_EVAL_F* mid_att{};
     PRJM_EVAL_F* treb_att{};
+    AudioVariables audioVariables; //!< Beat, onset, band and voice values.
     PRJM_EVAL_F* x{};
     PRJM_EVAL_F* y{};
     PRJM_EVAL_F* rad{};

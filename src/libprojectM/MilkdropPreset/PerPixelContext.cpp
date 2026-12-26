@@ -33,6 +33,8 @@ void PerPixelContext::RegisterBuiltinVariables()
 {
     projectm_eval_context_reset_variables(perPixelCodeContext);
 
+    audioVariables.Register(perPixelCodeContext);
+
     REG_VAR(zoom);
     REG_VAR(zoomexp);
     REG_VAR(rot);
@@ -86,6 +88,7 @@ void PerPixelContext::LoadStateReadOnlyVariables(PresetState& state, PerFrameCon
     *bass_att = static_cast<PRJM_EVAL_F>(*perFrameState.bass_att);
     *mid_att = static_cast<PRJM_EVAL_F>(*perFrameState.mid_att);
     *treb_att = static_cast<PRJM_EVAL_F>(*perFrameState.treb_att);
+    audioVariables.Load(state.audioData.extra, state.ownAudioNames);
     *meshx = static_cast<PRJM_EVAL_F>(state.renderContext.perPixelMeshX);
     *meshy = static_cast<PRJM_EVAL_F>(state.renderContext.perPixelMeshY);
     *pixelsx = static_cast<PRJM_EVAL_F>(state.renderContext.viewportSizeX);

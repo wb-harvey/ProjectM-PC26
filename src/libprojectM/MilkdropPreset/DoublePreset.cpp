@@ -78,7 +78,7 @@ void DoublePreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audioDa
         state.audioData = audioData;
         state.renderContext = renderContext;
         state.UpdatePixelAlignedProjections();
-        state.spectrumTexture.Update(audioData, state.fftAttack, state.fftDecay);
+        state.UpdateAudioTextures();
     }
 
     PerFrameUpdate();
@@ -151,10 +151,10 @@ void DoublePreset::PerFrameUpdate()
 
     using Variable = PRJM_EVAL_F* PerFrameContext::*;
 
-    static constexpr std::array<Variable, 37> mixedVariables{{
+    static constexpr std::array<Variable, 38> mixedVariables{{
         &PerFrameContext::decay,
         &PerFrameContext::wave_a, &PerFrameContext::wave_r, &PerFrameContext::wave_g, &PerFrameContext::wave_b,
-        &PerFrameContext::wave_x, &PerFrameContext::wave_y, &PerFrameContext::wave_mystery,
+        &PerFrameContext::wave_x, &PerFrameContext::wave_y, &PerFrameContext::wave_mystery, &PerFrameContext::wave_thickness,
         &PerFrameContext::ob_size, &PerFrameContext::ob_r, &PerFrameContext::ob_g, &PerFrameContext::ob_b, &PerFrameContext::ob_a,
         &PerFrameContext::ib_size, &PerFrameContext::ib_r, &PerFrameContext::ib_g, &PerFrameContext::ib_b, &PerFrameContext::ib_a,
         &PerFrameContext::mv_x, &PerFrameContext::mv_y, &PerFrameContext::mv_dx, &PerFrameContext::mv_dy, &PerFrameContext::mv_l,

@@ -1,5 +1,8 @@
 #include "PCM.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace libprojectM {
 namespace Audio {
 
@@ -29,8 +32,13 @@ void PCM::AddToBuffer(
         {
             m_inputBufferR[bufferOffset] = m_inputBufferL[bufferOffset];
         }
+
+        size_t const historyOffset = (m_historyStart + i) % HistorySamples;
+        m_historyL[historyOffset] = m_inputBufferL[bufferOffset];
+        m_historyR[historyOffset] = m_inputBufferR[bufferOffset];
     }
     m_start = (m_start + sampleCount) % AudioBufferSamples;
+    m_historyStart = (m_historyStart + sampleCount) % HistorySamples;
 }
 
 void PCM::Add(float const* const samples, uint32_t channels, size_t const count)
@@ -65,6 +73,9 @@ void PCM::UpdateFrameAudioData(double secondsSinceLastFrame, uint32_t frame)
     m_middles.Update(m_spectrumL, secondsSinceLastFrame, frame);
     m_treble.Update(m_spectrumL, secondsSinceLastFrame, frame);
 
+    UpdateNormalizedSpectrum(secondsSinceLastFrame);
+    m_beatDetector.Update(m_historyL, m_historyR, m_historyStart, secondsSinceLastFrame, m_averageLoudness);
+    m_secondsSinceLastFrame = static_cast<float>(secondsSinceLastFrame);
 }
 
 auto PCM::GetFrameAudioData() const -> FrameAudioData
@@ -75,6 +86,8 @@ auto PCM::GetFrameAudioData() const -> FrameAudioData
     std::copy(m_waveformR.begin(), m_waveformR.begin() + WaveformSamples, data.waveformRight.begin());
     std::copy(m_spectrumL.begin(), m_spectrumL.begin() + SpectrumSamples, data.spectrumLeft.begin());
     std::copy(m_spectrumR.begin(), m_spectrumR.begin() + SpectrumSamples, data.spectrumRight.begin());
+
+    data.spectrumNormalized = m_spectrumNormalized;
 
     data.bass = m_bass.CurrentRelative();
     data.mid = m_middles.CurrentRelative();
@@ -87,6 +100,9 @@ auto PCM::GetFrameAudioData() const -> FrameAudioData
 
     data.vol = (data.bass + data.mid + data.treb) * 0.333f;
     data.volAtt = (data.bassAtt + data.midAtt + data.trebAtt) * 0.333f;
+
+    data.secondsSinceLastFrame = m_secondsSinceLastFrame;
+    data.extra = m_beatDetector.Values();
 
     return data;
 }
@@ -107,6 +123,45 @@ void PCM::UpdateSpectrum(const WaveformBuffer& waveformData, SpectrumBuffer& spe
     m_fft.TimeToFrequencyDomain(waveformSamples, spectrumValues);
 
     std::copy(spectrumValues.begin(), spectrumValues.end(), spectrumData.begin());
+}
+
+void PCM::UpdateNormalizedSpectrum(double secondsSinceLastFrame)
+{
+    // The rules and numbers in here were found by measuring what MilkDrop 3.40 shows for known sounds.
+    constexpr size_t count = SpectrumSamples * 2;
+    constexpr float quietest = 128.0f * 0.0005f;
+    auto const seconds = static_cast<float>(std::min(std::max(secondsSinceLastFrame, 0.0), 0.25));
+
+    std::vector<float> samples(count);
+    size_t const start = m_historyStart.load() + HistorySamples - count;
+    float energy{};
+    for (size_t i = 0; i < count; i++)
+    {
+        size_t const index = (start + i) % HistorySamples;
+        samples[i] = (m_historyL[index] + m_historyR[index]) * 0.5f;
+        energy += samples[i] * samples[i];
+    }
+
+    // An automatic volume: it follows louder music within about two seconds, and quieter music more slowly.
+    float const loudness = std::sqrt(energy / static_cast<float>(count));
+    if (loudness > quietest)
+    {
+        m_secondsWithSound += seconds;
+    }
+    float const duration = loudness > m_averageLoudness ? std::min(2.0f, std::max(0.05f, m_secondsWithSound)) : 5.0f;
+    m_averageLoudness += (loudness - m_averageLoudness) * (1.0f - std::exp(-seconds / duration));
+
+    std::vector<float> spectrum;
+    m_plainFft.TimeToFrequencyDomain(samples, spectrum);
+    for (size_t i = 0; i < SpectrumSamples; i++)
+    {
+        // A sine wave with an amplitude of 1 has a magnitude of a quarter of the sample count.
+        float const amplitude = spectrum[i] * 4.0f / static_cast<float>(count);
+        float const frequency = (static_cast<float>(i) + 0.5f) * 22050.0f / SpectrumSamples;
+        float const lowCut = std::min(1.0f, frequency / 600.0f);
+        float const value = 2.1f * lowCut * amplitude / std::max(m_averageLoudness, quietest) - 0.03f;
+        m_spectrumNormalized[i] = std::min(std::max(value, 0.0f), 1.0f);
+    }
 }
 
 void PCM::CopyNewWaveformData(const WaveformBuffer& source, WaveformBuffer& destination)

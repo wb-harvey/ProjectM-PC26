@@ -8,6 +8,7 @@
 #pragma once
 
 #include "AudioConstants.hpp"
+#include "BeatDetector.hpp"
 #include "FrameAudioData.hpp"
 #include "Loudness.hpp"
 #include "MilkdropFFT.hpp"
@@ -85,6 +86,11 @@ private:
     void UpdateSpectrum(const WaveformBuffer& waveformData, SpectrumBuffer& spectrumData);
 
     /**
+     * Updates the average loudness and the spectrum relative to it
+     */
+    void UpdateNormalizedSpectrum(double secondsSinceLastFrame);
+
+    /**
      * Copies data out of the circular input buffer into the per-frame waveform buffer.
      */
     void CopyNewWaveformData(const WaveformBuffer& source, WaveformBuffer& destination);
@@ -93,6 +99,10 @@ private:
     WaveformBuffer m_inputBufferL{0.f}; //!< Circular buffer for left-channel PCM data.
     WaveformBuffer m_inputBufferR{0.f}; //!< Circular buffer for right-channel PCM data.
     std::atomic<size_t> m_start{0};     //!< Circular buffer start index.
+
+    BeatDetector::History m_historyL{}; //!< Circular buffer with a longer part of the left channel, for the beat detection.
+    BeatDetector::History m_historyR{}; //!< Circular buffer with a longer part of the right channel, for the beat detection.
+    std::atomic<size_t> m_historyStart{0}; //!< Circular history buffer start index.
 
     // Frame waveform data
     WaveformBuffer m_waveformL{0.f}; //!< Left-channel waveform data, aligned. Only the first WaveformSamples number of samples are valid.
@@ -104,9 +114,18 @@ private:
 
     MilkdropFFT m_fft{WaveformSamples, SpectrumSamples, true}; //!< Spectrum analyzer instance.
 
+    // Spectrum relative to the average loudness
+    SpectrumBuffer m_spectrumNormalized{0.f};                              //!< Spectrum of both channels, 0 to 1.
+    MilkdropFFT m_plainFft{SpectrumSamples * 2, SpectrumSamples, false};   //!< Spectrum analyzer without emphasis on high frequencies.
+    float m_averageLoudness{0.0f};                                         //!< Average loudness of the last seconds.
+    float m_secondsWithSound{0.0f};                                        //!< Time since the first sound.
+
     // Alignment data
     WaveformAligner m_alignL; //!< Left-channel waveform alignment.
     WaveformAligner m_alignR; //!< Left-channel waveform alignment.
+
+    BeatDetector m_beatDetector;         //!< Finds the tempo, hits, frequency bands and the voice.
+    float m_secondsSinceLastFrame{0.0f}; //!< Duration of the last frame.
 
     // Frame beat detection values
     Loudness m_bass{Loudness::Band::Bass};       //!< Beat detection/volume for the "bass" band.
