@@ -2228,24 +2228,25 @@ bool HLSLParser::ParseBinaryExpression(int priority, HLSLExpression*& expression
     const char* fileName = GetFileName();
     int         line     = GetLineNumber();
 
-    char needsExpressionEndChar;
-
-    if (!ParseTerminalExpression(expression, needsExpressionEndChar))
+    if (!ParseTerminalExpression(expression))
     {
         return false;
     }
 
-	// reset priority cause openned parenthesis
-    if( needsExpressionEndChar != 0 )
-		priority = 0;
+    return ParseBinaryOperators(priority, expression);
+}
 
-    bool acceptBinaryOp = false;
+// Parses all operators following an already parsed operand, up to the given priority.
+bool HLSLParser::ParseBinaryOperators(int priority, HLSLExpression*& expression)
+{
+    const char* fileName = GetFileName();
+    int         line     = GetLineNumber();
+
     HLSLBinaryOp binaryOp;
     while (1)
     {
-        if (acceptBinaryOp || AcceptBinaryOperator(priority, binaryOp))
+        if (AcceptBinaryOperator(priority, binaryOp))
         {
-            acceptBinaryOp = false;
             HLSLExpression* expression2 = NULL;
             ASSERT( binaryOp < sizeof(_binaryOpPriority) / sizeof(int) );
             if (!ParseBinaryExpression(_binaryOpPriority[binaryOp], expression2))
@@ -2279,7 +2280,7 @@ bool HLSLParser::ParseBinaryExpression(int priority, HLSLExpression*& expression
 
             HLSLExpression* expression1 = NULL;
             HLSLExpression* expression2 = NULL;
-            if (!ParseBinaryExpression(_conditionalOpPriority, expression1) || !Expect(':') || !ParseBinaryExpression(_conditionalOpPriority, expression2))
+            if (!ParseBinaryExpression(0, expression1) || !Expect(':') || !ParseBinaryExpression(_conditionalOpPriority - 1, expression2))
             {
                 return false;
             }
@@ -2301,39 +2302,11 @@ bool HLSLParser::ParseBinaryExpression(int priority, HLSLExpression*& expression
         }
         else
         {
-            // Before breaking, consume end char if needed and check for more operators
-            if( needsExpressionEndChar != 0 )
-            {
-                if( !Expect(needsExpressionEndChar) )
-                    return false;
-                needsExpressionEndChar = 0;
-
-                // After consuming end char, check if there's a binary operator to continue
-                if (AcceptBinaryOperator(priority, binaryOp))
-                {
-                    acceptBinaryOp = true;
-                    continue;
-                }
-            }
             break;
-        }
-
-        //  First: try if next is a binary op before exiting the loop
-        if (AcceptBinaryOperator(priority, binaryOp))
-        {
-            acceptBinaryOp = true;
-            continue;
-        }
-
-        if( needsExpressionEndChar != 0 )
-        {
-            if( !Expect(needsExpressionEndChar) )
-                return false;
-            needsExpressionEndChar = 0;
         }
     }
 
-    return needsExpressionEndChar == 0 || Expect(needsExpressionEndChar);
+    return true;
 }
 
 bool HLSLParser::ParsePartialConstructor(HLSLExpression*& expression, HLSLBaseType type, const char* typeName)
@@ -2355,19 +2328,17 @@ bool HLSLParser::ParsePartialConstructor(HLSLExpression*& expression, HLSLBaseTy
     return true;
 }
 
-bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression, char& needsExpressionEndChar)
+bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression)
 {
     const char* fileName = GetFileName();
     int         line     = GetLineNumber();
-
-    needsExpressionEndChar = 0;
 
     HLSLUnaryOp unaryOp;
     if (AcceptUnaryOperator(true, unaryOp))
     {
         HLSLUnaryExpression* unaryExpression = m_tree->AddNode<HLSLUnaryExpression>(fileName, line);
         unaryExpression->unaryOp = unaryOp;
-        if (!ParseTerminalExpression(unaryExpression->expression, needsExpressionEndChar))
+        if (!ParseTerminalExpression(unaryExpression->expression))
         {
             return false;
         }
@@ -2406,19 +2377,9 @@ bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression, char& need
             if (unaryExpression->expression->expressionType.baseType <= HLSLBaseType_Bool4 &&
                 unaryExpression->expression->expressionType.baseType >= HLSLBaseType_Bool)
             {
-                // Insert a cast bool to int
-                int numComponents = baseTypeDescriptions[ unaryExpression->expression->expressionType.baseType ].numComponents;
-                HLSLBaseType baseType = HLSLBaseType( HLSLBaseType_Int + numComponents - 1 );
-
-                unaryExpression->expressionType = unaryExpression->expression->expressionType;
-
-                HLSLCastingExpression* castingExpression = m_tree->AddNode<HLSLCastingExpression>(fileName, line);
-                castingExpression->type.baseType = baseType;
-                castingExpression->expression = unaryExpression->expression;
-                castingExpression->expressionType.baseType = baseType;
-
-                unaryExpression->expression = castingExpression;
-                expression = unaryExpression;
+                // The Direct3D 9 compiler used by Milkdrop ignores the sign: -(a < b) is 1 if a is less than b.
+                expression = unaryExpression->expression;
+                return true;
             }
             else
             {
@@ -2452,16 +2413,45 @@ bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression, char& need
         if (AcceptType(false, type))
         {
             // This is actually a type constructor like (float2(...
-            if (Accept('('))
+            if (!Accept('('))
             {
-                needsExpressionEndChar = expressionEndChar;
-                return ParsePartialConstructor(expression, type.baseType, type.typeName);
+                HLSLCastingExpression* castingExpression = m_tree->AddNode<HLSLCastingExpression>(fileName, line);
+                castingExpression->type = type;
+                expression = castingExpression;
+                castingExpression->expressionType = type;
+                // A cast only applies to the operand directly following it.
+                return Expect(')') && ParseTerminalExpression(castingExpression->expression);
             }
-            HLSLCastingExpression* castingExpression = m_tree->AddNode<HLSLCastingExpression>(fileName, line);
-            castingExpression->type = type;
-            expression = castingExpression;
-            castingExpression->expressionType = type;
-            return Expect(')') && ParseExpression(castingExpression->expression);
+
+            // The constructor is the first operand of the expression inside the parentheses.
+            if (!ParsePartialConstructor(expression, type.baseType, type.typeName) ||
+                !ParsePostfixOperators(expression) ||
+                !ParseBinaryOperators(0, expression))
+            {
+                return false;
+            }
+
+            HLSLExpression* lastExpression = expression;
+            while (Accept(','))
+            {
+                if (expressionEndChar == '}' && Accept(expressionEndChar))
+                {
+                    return ParsePostfixOperators(expression);
+                }
+                if (!ParseExpression(lastExpression->nextExpression))
+                {
+                    return false;
+                }
+                lastExpression = lastExpression->nextExpression;
+            }
+
+            if (expressionEndChar == ')')
+            {
+                // Like below, only the last expression counts.
+                expression = lastExpression;
+            }
+
+            return Expect(expressionEndChar) && ParsePostfixOperators(expression);
         }
 
         int numArguments = 0;
@@ -2477,6 +2467,7 @@ bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression, char& need
             while(lastExpression->nextExpression != NULL) {
                 lastExpression = lastExpression->nextExpression;
             }
+            expression = lastExpression;
         }
     }
     else
@@ -2586,6 +2577,15 @@ bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression, char& need
             }
         }
     }
+
+    return ParsePostfixOperators(expression);
+}
+
+// Parses member and array accesses, function call arguments and postfix operators following an operand.
+bool HLSLParser::ParsePostfixOperators(HLSLExpression*& expression)
+{
+    const char* fileName = GetFileName();
+    int         line     = GetLineNumber();
 
     bool done = false;
     while (!done)
@@ -3406,6 +3406,26 @@ bool HLSLParser::Parse(const char* fileName, const char* buffer, size_t length)
 }
 
 
+// Appends source text to a macro value, keeping words apart.
+static void AppendMacroSource(std::string& value, const char* start, size_t length)
+{
+    auto const isWordCharacter = [](char c) {
+        return isalnum(static_cast<unsigned char>(c)) || c == '_';
+    };
+
+    if (!value.empty() && length > 0 && isWordCharacter(value.back()) && isWordCharacter(*start))
+    {
+        value.push_back(' ');
+    }
+    value.append(start, length);
+}
+
+// A macro containing whole statements can't be put in parentheses.
+static bool MacroNeedsParentheses(const HLSLMacro* macro)
+{
+    return strchr(macro->value, ';') == NULL;
+}
+
 bool HLSLParser::ParsePreprocessorDefine()
 {
     int line             = GetLineNumber();
@@ -3506,7 +3526,7 @@ bool HLSLParser::ParsePreprocessorDefine()
 
             if (addOriginalSource)
             {
-                value.append(m_tokenizer.getLastPos(true),
+                AppendMacroSource(value, m_tokenizer.getLastPos(true),
                              m_tokenizer.getCurrentPos() - m_tokenizer.getLastPos(true));
             }
 
@@ -3522,8 +3542,7 @@ bool HLSLParser::ParsePreprocessorDefine()
         {
             const char * start = m_tokenizer.getLastPos(true);
 
-            std::string valueAdd(start, m_tokenizer.getCurrentPos() - start);
-            value.append(valueAdd);
+            AppendMacroSource(value, start, m_tokenizer.getCurrentPos() - start);
 
             m_tokenizer.Next(false);
         }
@@ -3586,7 +3605,7 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
 
             if (addOriginalSource)
             {
-                valueProcessed.append(m_tokenizer.getLastPos(true),
+                AppendMacroSource(valueProcessed, m_tokenizer.getLastPos(true),
                                       m_tokenizer.getCurrentPos() - m_tokenizer.getLastPos(true));
             }
 
@@ -3717,9 +3736,10 @@ HLSLMacro * HLSLParser::ProcessMacroFromIdentifier(std::string & sourcePreproces
                 }
                 else
                 {
-                    sourcePreprocessed.append("(");
+                    bool const parentheses = MacroNeedsParentheses(m_macros[i]);
+                    sourcePreprocessed.append(parentheses ? "(" : " ");
                     sourcePreprocessed.append(m_macros[i]->value);
-                    sourcePreprocessed.append(")");
+                    sourcePreprocessed.append(parentheses ? ")" : " ");
                     addOriginalSource = false;
                 }
             }
@@ -3818,7 +3838,8 @@ bool HLSLParser::ProcessMacroArguments(HLSLMacro* macro, std::string & sourcePre
     }
 
     // Surround macro definition with parenthesis
-    sourcePreprocessed.append("(");
+    bool const parentheses = MacroNeedsParentheses(macro);
+    sourcePreprocessed.append(parentheses ? "(" : " ");
 
     // Write arguments value
     unsigned index = 0;
@@ -3853,7 +3874,7 @@ bool HLSLParser::ProcessMacroArguments(HLSLMacro* macro, std::string & sourcePre
     }
 
     // Surround macro definition with parenthesis
-    sourcePreprocessed.append(")");
+    sourcePreprocessed.append(parentheses ? ")" : " ");
 
     return true;
 }
@@ -3918,11 +3939,8 @@ bool HLSLParser::AcceptInterpolationModifier(int& flags)
         flags |= HLSLTypeFlag_NoPerspective;
         return true;
     }
-    else if (Accept("sample"))
-    {
-        flags |= HLSLTypeFlag_Sample;
-        return true;
-    }
+
+    // Shader model 4.1 also has the modifier "sample". Presets use shader model 3 at most and take it as a variable name.
 
     return false;
 }

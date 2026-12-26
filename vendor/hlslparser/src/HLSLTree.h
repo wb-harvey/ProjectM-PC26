@@ -987,7 +987,7 @@ public:
     int GetExpressionValue(HLSLExpression * expression, float values[4]);
 
     bool NeedsFunction(const char * name);
-    bool ReplaceUniformsAssignments();
+    bool ReplaceUniformsAssignments(const char* entryName);
     void EnumerateMatrixCtorsNeeded(std::vector<matrixCtor> & matrixCtors);
 
 private:

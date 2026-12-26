@@ -1,10 +1,12 @@
 #include <gtest/gtest.h>
 
 #include <Engine.h>
+#include <GLSLGenerator.h>
 #include <HLSLParser.h>
 #include <HLSLTree.h>
 
 #include <cstring>
+#include <string>
 
 namespace {
 
@@ -14,6 +16,32 @@ bool ParseHLSL(const char* code)
     M4::HLSLTree tree(&allocator);
     M4::HLSLParser parser(&allocator, &tree);
     return parser.Parse("test.hlsl", code, strlen(code));
+}
+
+std::string Translate(const std::string& globals, const std::string& body)
+{
+    std::string const code = globals + "void PS(float2 uv : TEXCOORD0, out float4 c : COLOR0) {\n" + body + "\n}\n";
+    M4::Allocator allocator;
+    M4::HLSLTree tree(&allocator);
+    M4::HLSLParser parser(&allocator, &tree);
+    std::string preprocessed;
+    if (!parser.ApplyPreprocessor("", code.c_str(), code.size(), preprocessed) ||
+        !parser.Parse("", preprocessed.c_str(), preprocessed.size()))
+    {
+        return "parse error";
+    }
+
+    M4::GLSLGenerator generator;
+    if (!generator.Generate(&tree, M4::GLSLGenerator::Target_FragmentShader, M4::GLSLGenerator::Version_330, "PS"))
+    {
+        return "generator error";
+    }
+    return generator.GetResult();
+}
+
+bool Contains(const std::string& text, const std::string& part)
+{
+    return text.find(part) != std::string::npos;
 }
 
 } // namespace
@@ -94,4 +122,75 @@ TEST(HLSLParser, StringToDoubleRejectsIdentifier)
     char* end = nullptr;
     M4::String_ToDouble(str, &end);
     EXPECT_EQ(end, str);
+}
+
+// Operators behind a parenthesized constructor belong to the outer expression.
+TEST(HLSLParser, ParenthesizedConstructorKeepsOperatorPrecedence)
+{
+    std::string const globals = "uniform float3 y; uniform float3 z;\n";
+    EXPECT_TRUE(Contains(Translate(globals, "float3 r = z - (float3(1,2,3) + y) - y;"), "((z - (vec3(1, 2, 3) + y)) - y)"));
+    EXPECT_TRUE(Contains(Translate(globals, "float3 r = y * (float3(1,2,3) + y) + z;"), "((y * (vec3(1, 2, 3) + y)) + z)"));
+    EXPECT_TRUE(Contains(Translate(globals, "float3 r = ((float3(1,2,3).xyy * y) * z).xyz;"), "(((vec3(1, 2, 3)).xyy * y) * z)).xyz"));
+}
+
+TEST(HLSLParser, CastAppliesToNextOperandOnly)
+{
+    EXPECT_TRUE(Contains(Translate("uniform float x; uniform float b;\n", "float r = (int)x + b;"), "int (x)) + b)"));
+}
+
+TEST(HLSLParser, NestedConditionalOperators)
+{
+    std::string const globals = "uniform float x; uniform float b; uniform float d;\n";
+    EXPECT_TRUE(Contains(Translate(globals, "float r = x > b ? b : x > d ? d : x;"), "?(b):((((x > d))?(d):(x)))"));
+    EXPECT_TRUE(Contains(Translate(globals, "float r = x > b ? x > d ? d : x : b;"), "?((((x > d))?(d):(x))):(b)"));
+}
+
+TEST(HLSLParser, MacroWithDeclaration)
+{
+    EXPECT_TRUE(Contains(Translate("#define decl uniform float value;\ndecl\n", "c = value;"), "uniform float value"));
+}
+
+TEST(HLSLParser, FlatArrayInitializer)
+{
+    std::string const result = Translate("static const float2 samples[2] = {1,2,3,4};\n", "c = samples[1].xyxy;");
+    EXPECT_TRUE(Contains(result, "samples = vec2[]( vec2(1, 2), vec2(3, 4) )"));
+}
+
+TEST(HLSLParser, NamesReservedInGLSL)
+{
+    std::string const result = Translate("float noise2(float2 u) { return u.x; }\n", "float3 sample = 1; sample = sample * noise2(uv);");
+    EXPECT_FALSE(Contains(result, " noise2("));
+    EXPECT_FALSE(Contains(result, "sample "));
+    EXPECT_FALSE(Contains(result, "error"));
+}
+
+TEST(HLSLParser, FunctionWithoutReturnValue)
+{
+    EXPECT_TRUE(Contains(Translate("float2 nothing(float2 u) { }\n", "c = 0;"), "return vec2(0);"));
+}
+
+TEST(HLSLParser, SaturateBool)
+{
+    EXPECT_TRUE(Contains(Translate("uniform float x;\n", "float r = saturate(!x);"), "clamp(float ("));
+}
+
+TEST(HLSLParser, NegatedComparison)
+{
+    // The Direct3D 9 compiler ignores the sign.
+    EXPECT_FALSE(Contains(Translate("uniform float x; uniform float b;\n", "float r = -(x < 0.5) * b;"), "(-"));
+}
+
+TEST(HLSLParser, CommaExpressionUsesLastValue)
+{
+    std::string const globals = "uniform float x; uniform float b;\n";
+    EXPECT_TRUE(Contains(Translate(globals, "float r = (x, b, 0.25);"), "float r = float( float(0.25) )"));
+    EXPECT_TRUE(Contains(Translate(globals, "float r = (float2(1,2), b);"), "float r = float( b )"));
+}
+
+TEST(HLSLParser, AssignedUniformKeepsOtherComponents)
+{
+    std::string const result = Translate("uniform float4 q; float other() { return q.y; }\n", "q.x = 1; c = q.y + other();");
+    EXPECT_TRUE(Contains(result, "(newq = q);"));
+    EXPECT_TRUE(Contains(result, "return (newq).y;"));
+    EXPECT_FALSE(Contains(result, "(q).y"));
 }

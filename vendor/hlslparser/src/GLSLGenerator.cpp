@@ -7,6 +7,7 @@
 //
 //=============================================================================
 
+#include <cmath>
 #include "GLSLGenerator.h"
 #include "HLSLParser.h"
 #include "HLSLTree.h"
@@ -41,6 +42,11 @@ const char* GLSLGenerator::s_reservedWord[] =
         "dFdy",
         "filter",
 		"main",
+        "sample",
+        "noise1",
+        "noise2",
+        "noise3",
+        "noise4",
     };
 
 static const char* GetTypeName(const HLSLType& type)
@@ -170,6 +176,9 @@ GLSLGenerator::GLSLGenerator() :
     m_altDivFunction[0]         = 0;
     m_altNormalizeFunction[0]   = 0;
     m_altPowFunction[0]         = 0;
+    m_oddPowFunction[0]         = 0;
+    m_vectorPowFunction[0]      = 0;
+    m_fmodFunction[0]           = 0;
     m_outputPosition            = false;
     m_outputTargets             = 0;
 }
@@ -203,6 +212,9 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
 	ChooseUniqueName( "divd", m_altDivFunction, sizeof( m_altDivFunction ) );
 	ChooseUniqueName( "normalize_dx", m_altNormalizeFunction, sizeof( m_altNormalizeFunction ) );
 	ChooseUniqueName( "pow_dx", m_altPowFunction, sizeof( m_altPowFunction ) );
+	ChooseUniqueName( "pow_odd", m_oddPowFunction, sizeof( m_oddPowFunction ) );
+	ChooseUniqueName( "pow_vec", m_vectorPowFunction, sizeof( m_vectorPowFunction ) );
+	ChooseUniqueName( "fmod_dx", m_fmodFunction, sizeof( m_fmodFunction ) );
 
     for (int i = 0; i < s_numReservedWords; ++i)
     {
@@ -228,7 +240,7 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         m_outAttribPrefix = "rast_";
     }
 
-    m_tree->ReplaceUniformsAssignments();
+    m_tree->ReplaceUniformsAssignments(m_entryName);
 
     HLSLRoot* root = m_tree->GetRoot();
     HLSLStatement* statement = root->statement;
@@ -447,28 +459,32 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
     if (m_tree->NeedsFunction("acos"))
     {
         /* The shader model 3 implementation of acos and asin extends beyond the [-1,1]
-         * range. We need to mimic the behavior of the function outside of this defined
-         * domain. To do this, we bail out to a separate function that piecewise-defines
-         * a polynomial that qualitatively matches what we see under DX9. The DX9
-         * implementation itself is unknown, so this is only a rough match.
+         * range: the Direct3D 9 compiler replaces both with a polynomial, and the square
+         * root in it ignores the sign. This uses the same polynomial outside of [-1,1].
          *
          * We also implement this as a separate function because we need to evaluate the
          * argument multiple times. If the argument expression involves side-effects
          * (such as post-increment or -decrement) the result would not be what we expect
          * if we evaluated this equation as a macro in OutputExpression.
          */
-        m_writer.WriteLine(0, "float %s(float x) { if (abs(x) > 1.0) { return 0.39269908169872415*(4.0-sign(x)*(abs(x) - 3.0)*(abs(x) - 3.0)); } else { return acos(x); } }", m_acosFunction);
+        m_writer.WriteLine(0, "float %s(float x) { if (abs(x) <= 1.0) { return acos(x); } float a = abs(x); float r = sqrt(a - 1.0) * (((-0.0187293 * a + 0.0742610) * a - 0.2121144) * a + 1.5707288); return (x < 0.0) ? 3.14159265 - r : r; }", m_acosFunction);
         m_writer.WriteLine(0, "vec2 %s(vec2 x) { vec2 ret; ret.x = %s(x.x); ret.y = %s(x.y); return ret; }", m_acosFunction, m_acosFunction, m_acosFunction);
         m_writer.WriteLine(0, "vec3 %s(vec3 x) { vec3 ret; ret.x = %s(x.x); ret.y = %s(x.y); ret.z = %s(x.z); return ret; }", m_acosFunction, m_acosFunction, m_acosFunction, m_acosFunction);
         m_writer.WriteLine(0, "vec4 %s(vec4 x) { vec4 ret; ret.x = %s(x.x); ret.y = %s(x.y); ret.z = %s(x.z); ret.w = %s(x.w); return ret; }", m_acosFunction, m_acosFunction, m_acosFunction, m_acosFunction, m_acosFunction);
     }
     if (m_tree->NeedsFunction("asin"))
     {
-        m_writer.WriteLine(0, "float %s(float x) { if (abs(x) > 1.0) { return 0.39269908169872415*sign(x)*(abs(x) - 3.0)*(abs(x) - 3.0); } else { return asin(x); } }", m_asinFunction);
+        m_writer.WriteLine(0, "float %s(float x) { if (abs(x) <= 1.0) { return asin(x); } float a = abs(x); float r = sqrt(a - 1.0) * (((-0.0187293 * a + 0.0742610) * a - 0.2121144) * a + 1.5707288); return (x < 0.0) ? r - 1.57079633 : 1.57079633 - r; }", m_asinFunction);
         m_writer.WriteLine(0, "vec2 %s(vec2 x) { vec2 ret; ret.x = %s(x.x); ret.y = %s(x.y); return ret; }", m_asinFunction, m_asinFunction, m_asinFunction);
         m_writer.WriteLine(0, "vec3 %s(vec3 x) { vec3 ret; ret.x = %s(x.x); ret.y = %s(x.y); ret.z = %s(x.z); return ret; }", m_asinFunction, m_asinFunction, m_asinFunction, m_asinFunction);
         m_writer.WriteLine(0, "vec4 %s(vec4 x) { vec4 ret; ret.x = %s(x.x); ret.y = %s(x.y); ret.z = %s(x.z); ret.w = %s(x.w); return ret; }", m_asinFunction, m_asinFunction, m_asinFunction, m_asinFunction, m_asinFunction);
     }
+
+    // The result of fmod() and % has the sign of the first operand, calculated the way shader model 3 does.
+    m_writer.WriteLine(0, "float %s(float x, float y) { if (y == 0.0) { return 0.0; } float q = x / y; float f = fract(abs(q)) * y; return (q < 0.0) ? -f : f; }", m_fmodFunction);
+    m_writer.WriteLine(0, "vec2 %s(vec2 x, vec2 y) { return vec2(%s(x.x, y.x), %s(x.y, y.y)); }", m_fmodFunction, m_fmodFunction, m_fmodFunction);
+    m_writer.WriteLine(0, "vec3 %s(vec3 x, vec3 y) { return vec3(%s(x.x, y.x), %s(x.y, y.y), %s(x.z, y.z)); }", m_fmodFunction, m_fmodFunction, m_fmodFunction, m_fmodFunction);
+    m_writer.WriteLine(0, "vec4 %s(vec4 x, vec4 y) { return vec4(%s(x.x, y.x), %s(x.y, y.y), %s(x.z, y.z), %s(x.w, y.w)); }", m_fmodFunction, m_fmodFunction, m_fmodFunction, m_fmodFunction, m_fmodFunction);
 
     if (m_options.flags & Flag_AlternateNanPropagation) {
         /* Implement alternate functions that propagate NaNs like shader model 3 and DX9. */
@@ -492,11 +508,16 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         m_writer.WriteLine(0, "float %s(float x) { return sign(x); }", m_altNormalizeFunction);
         /* pow() is exp2(y * log2(x)), so an exponent of 0 always results in 1. */
         m_writer.WriteLine(0, "float %s(float x, float y) { return (y == 0.0) ? 1.0 : pow(x, y); }", m_altPowFunction);
+        /* pow() with a constant exponent, see the function call below. */
+        m_writer.WriteLine(0, "float %s(float x, float y) { return (x < 0.0) ? -%s(-x, y) : %s(x, y); }", m_oddPowFunction, m_altPowFunction, m_altPowFunction);
+        m_writer.WriteLine(0, "float %s(float x, float y) { return (y == 1.0) ? x : %s(abs(x), y); }", m_vectorPowFunction, m_altPowFunction);
         const char* components[] = { "x", "y", "z", "w" };
         for (int size = 2; size <= 4; ++size)
         {
             std::string div;
             std::string power;
+            std::string oddPower;
+            std::string vectorPower;
             for (int i = 0; i < size; ++i)
             {
                 std::string const args = std::string(i > 0 ? ", " : "") + "%s(x." + components[i] + ", y." + components[i] + ")";
@@ -504,9 +525,13 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
                 std::string const powArgs = std::string(args).replace(args.find("%s"), 2, m_altPowFunction);
                 div += divArgs;
                 power += powArgs;
+                oddPower += std::string(args).replace(args.find("%s"), 2, m_oddPowFunction);
+                vectorPower += std::string(args).replace(args.find("%s"), 2, m_vectorPowFunction);
             }
             m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_altDivFunction, size, size, size, div.c_str());
             m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_altPowFunction, size, size, size, power.c_str());
+            m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_oddPowFunction, size, size, size, oddPower.c_str());
+            m_writer.WriteLine(0, "vec%d %s(vec%d x, vec%d y) { return vec%d(%s); }", size, m_vectorPowFunction, size, size, size, vectorPower.c_str());
             m_writer.WriteLine(0, "vec%d %s(vec%d x) { float d = dot(x, x); return (d == 0.0) ? vec%d(0.0) : x * inversesqrt(d); }", size, m_altNormalizeFunction, size, size);
         }
     }
@@ -641,7 +666,8 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
 {
 
     bool cast = dstType != NULL && !GetCanImplicitCast(expression->expressionType, *dstType);
-    if (expression->nodeType == HLSLNodeType_CastingExpression)
+    if (cast && expression->nodeType == HLSLNodeType_CastingExpression &&
+        static_cast<HLSLCastingExpression*>(expression)->type.baseType == dstType->baseType)
     {
         // No need to include a cast if the expression is already doing it.
         cast = false;
@@ -768,8 +794,7 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             baseTypeDescriptions[binaryExpression->expressionType.baseType].numericType == NumericType_Float)
         {
             // HLSL permits floating-point remainder; GLSL's % only accepts integers.
-            // mod agrees with HLSL % in its defined domain (operands of the same sign).
-            m_writer.Write("mod(");
+            m_writer.Write("%s(", m_fmodFunction);
             OutputExpression(binaryExpression->expression1, &binaryExpression->expressionType);
             m_writer.Write(", ");
             OutputExpression(binaryExpression->expression2, &binaryExpression->expressionType);
@@ -1056,8 +1081,18 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
                 return;
             }
             m_writer.Write("clamp(");
-            OutputExpression(argument[0]);
             HLSLBaseType baseType = argument[0]->expressionType.baseType;
+            if (baseType >= HLSLBaseType_Bool && baseType <= HLSLBaseType_Bool4)
+            {
+                // GLSL can't clamp bool values, so use the float type of the matching saturate() function.
+                const HLSLType& floatType = functionCall->function->argument->type;
+                OutputExpression(argument[0], &floatType);
+                baseType = floatType.baseType;
+            }
+            else
+            {
+                OutputExpression(argument[0]);
+            }
             switch (baseType) {
             case HLSLBaseType_Float:
             case HLSLBaseType_Float2:
@@ -1161,6 +1196,29 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
                 {
                     m_writer.Write("(");
                     OutputExpression(argument[0], &functionCall->function->returnType);
+                    m_writer.Write(")");
+                    handled = true;
+                }
+            }
+
+            /* The Direct3D 9 compiler does the same with other constant exponents: it replaces whole numbers with
+             * multiplications, so the result of an odd one keeps the sign of the base. In a constant vector, it
+             * only does so for components which are exactly 1. */
+            float exponent[4];
+            if (!handled && (m_options.flags & Flag_AlternateNanPropagation))
+            {
+                int const components = m_tree->GetExpressionValue(argument[1], exponent);
+                bool signedPower = components == 1 && std::fmod(std::fabs(exponent[0]), 2.0f) == 1.0f;
+                for (int i = 0; components > 1 && i < components; i++)
+                {
+                    signedPower = signedPower || exponent[i] == 1.0f;
+                }
+                if (signedPower)
+                {
+                    m_writer.Write("%s(", components == 1 ? m_oddPowFunction : m_vectorPowFunction);
+                    OutputExpression(argument[0], &functionCall->function->returnType);
+                    m_writer.Write(",");
+                    OutputExpression(argument[1], &functionCall->function->returnType);
                     m_writer.Write(")");
                     handled = true;
                 }
@@ -1310,10 +1368,8 @@ void GLSLGenerator::OutputIdentifier(const char* name)
     }
     else if (String_Equal(name, "fmod"))
     {
-        // mod is not the same as fmod if the parameter is negative!
-        // The equivalent of fmod(x, y) is x - y * floor(x/y)
-        // We use the mod version for performance.
-        name = "mod";
+        // GLSL's mod() returns a different result if one parameter is negative.
+        name = m_fmodFunction;
     }
     else if (String_Equal(name, "lerp"))
     {
@@ -1462,6 +1518,19 @@ void GLSLGenerator::OutputStatements(int indent, HLSLStatement* statement, const
                 m_writer.EndLine();
 
                 OutputStatements(indent + 1, function->statement, &function->returnType);
+
+                // HLSL accepts functions which don't return a value on every path, GLSL drivers may not.
+                const HLSLStatement* lastStatement = function->statement;
+                while (lastStatement != NULL && lastStatement->nextStatement != NULL)
+                {
+                    lastStatement = lastStatement->nextStatement;
+                }
+                if (function->returnType.baseType >= HLSLBaseType_FirstNumeric &&
+                    function->returnType.baseType <= HLSLBaseType_LastNumeric &&
+                    (lastStatement == NULL || lastStatement->nodeType != HLSLNodeType_ReturnStatement))
+                {
+                    m_writer.WriteLine(indent + 1, "return %s(0);", returnTypeName);
+                }
                 m_writer.WriteLine(indent, "}");
             }
         }
@@ -2145,7 +2214,8 @@ void GLSLGenerator::OutputEntryCaller(HLSLFunction* entryFunction)
     for(HLSLDeclaration *declaration : globalVarsAssignments)
     {
         m_writer.BeginLine(1, declaration->fileName, declaration->line);
-        OutputDeclarationBody( declaration->type, GetSafeIdentifierName( declaration->name ) );
+        // Without the size: an array is assigned as a whole.
+        m_writer.Write( "%s", GetSafeIdentifierName( declaration->name ) );
 
         OutputDeclarationAssignment(declaration);
         m_writer.EndLine(";");
@@ -2241,9 +2311,7 @@ void GLSLGenerator::OutputDeclarationAssignment(HLSLDeclaration* declaration)
    m_writer.Write( " = " );
    if( declaration->type.array )
    {
-       m_writer.Write( "%s[]( ", GetTypeName( declaration->type ) );
-       OutputExpressionList( declaration->assignment );
-       m_writer.Write( " )" );
+       OutputArrayInitializer( declaration );
    }
    else
    {
@@ -2272,6 +2340,59 @@ void GLSLGenerator::OutputDeclarationAssignment(HLSLDeclaration* declaration)
            m_writer.Write( " )" );
        }
    }
+}
+
+void GLSLGenerator::OutputArrayInitializer(HLSLDeclaration* declaration)
+{
+    const char* typeName = GetTypeName(declaration->type);
+    int const elementComponents = baseTypeDescriptions[declaration->type.baseType].numComponents *
+                                  baseTypeDescriptions[declaration->type.baseType].height;
+
+    // HLSL allows a flat list of values for an array of vectors, e.g. "float2 a[2] = {1, 2, 3, 4}".
+    // GLSL needs one constructor per element.
+    bool isFlatList = false;
+    int components = 0;
+    for (HLSLExpression* value = declaration->assignment; value != NULL; value = value->nextExpression)
+    {
+        int const valueComponents = baseTypeDescriptions[value->expressionType.baseType].numComponents *
+                                    baseTypeDescriptions[value->expressionType.baseType].height;
+        isFlatList = isFlatList || (elementComponents > 1 && valueComponents < elementComponents);
+        components += valueComponents;
+    }
+
+    m_writer.Write("%s[]( ", typeName);
+    if (!isFlatList || components % elementComponents != 0)
+    {
+        OutputExpressionList(declaration->assignment);
+    }
+    else
+    {
+        components = 0;
+        for (HLSLExpression* value = declaration->assignment; value != NULL; value = value->nextExpression)
+        {
+            if (components == 0)
+            {
+                m_writer.Write("%s(", typeName);
+            }
+            OutputExpression(value);
+            components += baseTypeDescriptions[value->expressionType.baseType].numComponents *
+                          baseTypeDescriptions[value->expressionType.baseType].height;
+            if (components >= elementComponents)
+            {
+                m_writer.Write(")");
+                components = 0;
+            }
+            if (value->nextExpression != NULL)
+            {
+                m_writer.Write(", ");
+            }
+        }
+        if (components != 0)
+        {
+            m_writer.Write(")");
+        }
+    }
+    m_writer.Write(" )");
 }
 
 void GLSLGenerator::OutputDeclaration(const HLSLType& type, const char* name)

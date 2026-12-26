@@ -245,7 +245,8 @@ auto TextureManager::GetRandomTexture(const std::string& randomName) -> TextureS
 
     if (m_scannedTextureFiles.empty())
     {
-        return {};
+        // Return a placeholder, so the shader using it still compiles.
+        return {m_placeholderTexture, GetSampler(randomName), randomName, randomName};
     }
 
     std::string prefix;
@@ -281,7 +282,7 @@ auto TextureManager::GetRandomTexture(const std::string& randomName) -> TextureS
     // If a prefix was set and no file matched, filename can be empty.
     if (selectedFilename.empty())
     {
-        return {};
+        return {m_placeholderTexture, GetSampler(randomName), randomName, randomName};
     }
 
     // Use selected filename to load the texture.

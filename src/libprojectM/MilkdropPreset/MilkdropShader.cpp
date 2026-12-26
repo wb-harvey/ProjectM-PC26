@@ -118,8 +118,10 @@ void MilkdropShader::LoadTexturesAndCompile(PresetState& presetState)
             {
                 if (presetState.randomTextureDescriptors.find(randomSlot) != presetState.randomTextureDescriptors.end())
                 {
-                    // Use existing texture descriptor.
-                    m_textureSamplerDescriptors.push_back(presetState.randomTextureDescriptors.at(randomSlot));
+                    // Use the existing texture, but under the name used in this shader: it can be "rand00" in one
+                    // shader and "rand00_prefix" in the other.
+                    auto const& existing = presetState.randomTextureDescriptors.at(randomSlot);
+                    m_textureSamplerDescriptors.emplace_back(existing.Texture(), existing.Sampler(), name, name);
                     continue;
                 }
 
@@ -339,33 +341,25 @@ void MilkdropShader::PreprocessPresetShader(std::string& program)
 
     size_t found;
 
-    // Find "sampler_state" overrides and remove them first, as they're not supported by GLSL.
-    // The logic isn't totally fool-proof, but should work in general.
+    // Remove "= sampler_state {...}" from sampler declarations. Milkdrop ignores the settings in it, only the
+    // sampler's name counts.
     // Use a comment-stripped copy for searching so commented-out sampler_state blocks are skipped.
-    // StripComments preserves string length, so positions map 1:1 to the original.
+    // StripComments preserves string length, so positions map 1:1 to the original as long as both are changed alike.
     std::string stripped = Utils::StripComments(program);
     found = stripped.find("sampler_state");
     while (found != std::string::npos)
     {
-        // Now go backwards and find the assignment
-        found = stripped.rfind('=', found);
-        auto startPos = found;
-
-        // Find closing brace and semicolon
-        found = stripped.find('}', found);
-        found = stripped.find(';', found);
-
-        if (found != std::string::npos)
+        auto const startPos = stripped.rfind('=', found);
+        auto const endPos = stripped.find('}', found);
+        if (startPos == std::string::npos || endPos == std::string::npos)
         {
-            stripped.replace(startPos, found - startPos, "");
-        }
-        else
-        {
-            // No closing brace and semicolon.
             break;
         }
 
-        found = stripped.find("sampler_state");
+        stripped.erase(startPos, endPos + 1 - startPos);
+        program.erase(startPos, endPos + 1 - startPos);
+
+        found = stripped.find("sampler_state", startPos);
     }
 
     // replace shader_body with entry point function
@@ -615,10 +609,6 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
     }
 
     // Remove previous shader declarations
-    // ToDo: Quite some presets declare a sampler_state{} struct to change the wrap mode.
-    //       The below code causes invalid syntax as it leaves part of the expression.
-    //       Leaving it in causes HLSLParser to add "sampler_XYZ = sampler2D( <unknown expression> );"
-    //       in the main() function, which is also bad...
     std::smatch matches;
     while (std::regex_search(sourcePreprocessed, matches, std::regex("sampler(2D|3D|)(\\s+|\\().*")))
     {

@@ -610,99 +610,174 @@ int HLSLTree::GetExpressionValue(HLSLExpression * expression, float values[4])
     return 0;
 }
 
-bool HLSLTree::ReplaceUniformsAssignments()
+bool HLSLTree::ReplaceUniformsAssignments(const char* entryName)
 {
-    struct ReplaceUniformsAssignmentsVisitor: HLSLTreeVisitor
+    /* HLSL allows assigning a value to a uniform, or to some of its components only, GLSL doesn't.
+     * Each uniform which is assigned a value anywhere gets replaced by a global variable. The entry
+     * function copies the uniform to it first, so all functions use the same, current value. */
+    struct FindAssignmentsVisitor : HLSLTreeVisitor
     {
-        HLSLTree * tree;
-        std::map<std::string, HLSLDeclaration *> uniforms;
-        std::map<std::string, std::string> uniformsReplaced;
-        bool withinAssignment;
+        std::map<std::string, HLSLDeclaration*> uniforms;
+        std::map<std::string, std::string> replaced;
+        int withinAssignment{0};
 
-        virtual void VisitDeclaration(HLSLDeclaration * node)
+        void VisitTarget(HLSLExpression* node)
+        {
+            withinAssignment++;
+            VisitExpression(node);
+            withinAssignment--;
+        }
+
+        void VisitDeclaration(HLSLDeclaration* node) override
         {
             HLSLTreeVisitor::VisitDeclaration(node);
 
-            // Enumerate uniforms
             if (node->type.flags & HLSLTypeFlag_Uniform)
             {
                 uniforms[node->name] = node;
             }
         }
 
-        virtual void VisitFunction(HLSLFunction * node)
+        void VisitBinaryExpression(HLSLBinaryExpression* node) override
         {
-            uniformsReplaced.clear();
-
-            // Detect uniforms assignments
-            HLSLTreeVisitor::VisitFunction(node);
-
-            // Declare uniforms replacements
-            std::map<std::string, std::string>::const_iterator iter = uniformsReplaced.cbegin();
-            for ( ; iter != uniformsReplaced.cend(); ++iter)
-            {
-                HLSLDeclaration * uniformDeclaration = uniforms[iter->first];
-                HLSLDeclaration * declaration = tree->AddNode<HLSLDeclaration>(node->fileName, node->line);
-
-                declaration->name = tree->AddString(iter->second.c_str());
-                declaration->type = uniformDeclaration->type;
-
-                // Add declaration within function statements
-                declaration->nextStatement = node->statement;
-                node->statement = declaration;
-            }
-        }
-
-        virtual void VisitBinaryExpression(HLSLBinaryExpression * node)
-        {
-            // Visit expression 2 first to not replace possible uniform reading
             VisitExpression(node->expression2);
-
             if (IsAssignOp(node->binaryOp))
             {
-                withinAssignment = true;
+                VisitTarget(node->expression1);
             }
-
-            VisitExpression(node->expression1);
-
-            withinAssignment = false;
+            else
+            {
+                VisitExpression(node->expression1);
+            }
         }
 
-        virtual void VisitIdentifierExpression(HLSLIdentifierExpression * node)
+        void VisitUnaryExpression(HLSLUnaryExpression* node) override
         {
-            if (withinAssignment)
+            switch (node->unaryOp)
             {
-                // Check if variable is a uniform
-                if (uniforms.find(node->name) != uniforms.end())
-                {
-                    // Check if variable is not already replaced
-                    if (uniformsReplaced.find(node->name) == uniformsReplaced.end())
-                    {
-                        std::string newName(node->name);
-                        do
-                        {
-                            newName.insert(0, "new");
-                        }
-                        while(tree->GetContainsString(newName.c_str()));
-
-                        uniformsReplaced[node->name] = newName;
-                    }
-                }
+                case HLSLUnaryOp_PreIncrement:
+                case HLSLUnaryOp_PreDecrement:
+                case HLSLUnaryOp_PostIncrement:
+                case HLSLUnaryOp_PostDecrement:
+                    VisitTarget(node->expression);
+                    break;
+                default:
+                    VisitExpression(node->expression);
+                    break;
             }
+        }
 
-            // Check if variable need to be replaced
-            if (uniformsReplaced.find(node->name) != uniformsReplaced.end())
+        void VisitArrayAccess(HLSLArrayAccess* node) override
+        {
+            VisitExpression(node->array);
+
+            // The index is only read.
+            int const within = withinAssignment;
+            withinAssignment = 0;
+            VisitExpression(node->index);
+            withinAssignment = within;
+        }
+
+        void VisitIdentifierExpression(HLSLIdentifierExpression* node) override
+        {
+            if (withinAssignment > 0 && node->global && uniforms.find(node->name) != uniforms.end())
             {
-                // Replace
-                node->name = tree->AddString( uniformsReplaced[node->name].c_str() );
+                replaced[node->name];
             }
         }
     };
 
-    ReplaceUniformsAssignmentsVisitor visitor;
-    visitor.tree = this;
-    visitor.withinAssignment = false;
-    visitor.VisitRoot(m_root);
+    struct ReplaceVisitor : HLSLTreeVisitor
+    {
+        HLSLTree* tree{nullptr};
+        std::map<std::string, std::string>* replaced{nullptr};
+
+        void VisitIdentifierExpression(HLSLIdentifierExpression* node) override
+        {
+            auto const replacement = replaced->find(node->name);
+            if (node->global && replacement != replaced->end())
+            {
+                node->name = tree->AddString(replacement->second.c_str());
+            }
+        }
+    };
+
+    FindAssignmentsVisitor find;
+    find.VisitRoot(m_root);
+    if (find.replaced.empty())
+    {
+        return true;
+    }
+
+    for (auto& entry : find.replaced)
+    {
+        entry.second = entry.first;
+        do
+        {
+            entry.second.insert(0, "new");
+        } while (GetContainsString(entry.second.c_str()));
+    }
+
+    // Initial values of global variables still read the uniform itself.
+    ReplaceVisitor replace;
+    replace.tree = this;
+    replace.replaced = &find.replaced;
+    HLSLFunction* entryFunction = nullptr;
+    HLSLStatement** firstFunction = nullptr;
+    for (HLSLStatement** statement = &m_root->statement; *statement != nullptr; statement = &(*statement)->nextStatement)
+    {
+        if ((*statement)->nodeType != HLSLNodeType_Function)
+        {
+            continue;
+        }
+        if (firstFunction == nullptr)
+        {
+            firstFunction = statement;
+        }
+        auto* function = static_cast<HLSLFunction*>(*statement);
+        replace.VisitFunction(function);
+        if (String_Equal(function->name, entryName))
+        {
+            entryFunction = function;
+        }
+    }
+    if (entryFunction == nullptr)
+    {
+        return false;
+    }
+
+    for (auto const& entry : find.replaced)
+    {
+        HLSLDeclaration const* uniform = find.uniforms[entry.first];
+
+        auto* declaration = AddNode<HLSLDeclaration>(uniform->fileName, uniform->line);
+        declaration->name = AddString(entry.second.c_str());
+        declaration->type = uniform->type;
+        declaration->type.flags &= ~(HLSLTypeFlag_Uniform | HLSLTypeFlag_Const);
+        declaration->nextStatement = *firstFunction;
+        *firstFunction = declaration;
+
+        auto* target = AddNode<HLSLIdentifierExpression>(entryFunction->fileName, entryFunction->line);
+        target->name = declaration->name;
+        target->global = true;
+        target->expressionType = declaration->type;
+
+        auto* source = AddNode<HLSLIdentifierExpression>(entryFunction->fileName, entryFunction->line);
+        source->name = uniform->name;
+        source->global = true;
+        source->expressionType = declaration->type;
+
+        auto* assignment = AddNode<HLSLBinaryExpression>(entryFunction->fileName, entryFunction->line);
+        assignment->binaryOp = HLSLBinaryOp_Assign;
+        assignment->expression1 = target;
+        assignment->expression2 = source;
+        assignment->expressionType = declaration->type;
+
+        auto* statement = AddNode<HLSLExpressionStatement>(entryFunction->fileName, entryFunction->line);
+        statement->expression = assignment;
+        statement->nextStatement = entryFunction->statement;
+        entryFunction->statement = statement;
+    }
 
     return true;
 }

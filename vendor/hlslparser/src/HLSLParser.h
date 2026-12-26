@@ -74,7 +74,9 @@ private:
     //bool ParseBufferFieldDeclaration(HLSLBufferField*& field);
     bool ParseExpression(HLSLExpression*& expression);
     bool ParseBinaryExpression(int priority, HLSLExpression*& expression);
-    bool ParseTerminalExpression(HLSLExpression*& expression, char &needsExpressionEndChar);
+    bool ParseBinaryOperators(int priority, HLSLExpression*& expression);
+    bool ParseTerminalExpression(HLSLExpression*& expression);
+    bool ParsePostfixOperators(HLSLExpression*& expression);
     bool ParseExpressionList(int endToken, bool allowEmptyEnd, HLSLExpression*& firstExpression, int& numExpressions);
     bool ParseArgumentList(HLSLArgument*& firstArgument, int& numArguments, int& numOutputArguments);
     bool ParseDeclarationAssignment(HLSLDeclaration* declaration);

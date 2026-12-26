@@ -90,7 +90,7 @@ TEST_F(ModuloTest, BitwiseAndBindsMoreTightlyThanXor)
               M4::HLSLBinaryOp_BitAnd);
 }
 
-TEST_F(ModuloTest, FloatRemainderUsesModOnDesktopAndES)
+TEST_F(ModuloTest, FloatRemainderUsesFunctionOnDesktopAndES)
 {
     ASSERT_TRUE(Parse("float4 PS(float4 position : TEXCOORD0) : COLOR0 { "
                       "float3 one = position.xyz; float3 two = float3(0.3, 0.4, 0.5); "
@@ -100,7 +100,7 @@ TEST_F(ModuloTest, FloatRemainderUsesModOnDesktopAndES)
     {
         auto glsl = Generate(version);
         ASSERT_FALSE(glsl.empty());
-        EXPECT_NE(glsl.find("mod(one, two)"), std::string::npos);
+        EXPECT_NE(glsl.find("fmod_dx0(one, two)"), std::string::npos);
         EXPECT_EQ(glsl.find("int (one)"), std::string::npos);
     }
 }
@@ -155,7 +155,7 @@ TEST_F(ModuloTest, GeneratedRemainderPromotesScalarAndVectorOperands)
                                            version, "PS"));
             std::string glsl = generator.GetResult();
             if (test.floating)
-                EXPECT_NE(glsl.find("mod("), std::string::npos);
+                EXPECT_NE(glsl.find("result = vec3( fmod_dx0("), std::string::npos);
             else
                 EXPECT_NE(glsl.find(" % "), std::string::npos);
             EXPECT_EQ(glsl.find("int (one)"), std::string::npos);

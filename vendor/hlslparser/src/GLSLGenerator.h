@@ -96,6 +96,7 @@ private:
 	void OutputDeclarationBody( const HLSLType& type, const char* name );
     void OutputDeclaration(const HLSLType& type, const char* name);
     void OutputDeclarationAssignment(HLSLDeclaration* declaration);
+    void OutputArrayInitializer(HLSLDeclaration* declaration);
     void OutputCast(const HLSLType& type);
 
     void OutputSetOutAttribute(const char* semantic, const char* resultName);
@@ -131,7 +132,7 @@ private:
 
 private:
 
-    static const int    s_numReservedWords = 9;
+    static const int    s_numReservedWords = 14;
     static const char*  s_reservedWord[s_numReservedWords];
 
     CodeWriter          m_writer;
@@ -171,6 +172,9 @@ private:
     char                m_altDivFunction[64];
     char                m_altNormalizeFunction[64];
     char                m_altPowFunction[64];
+    char                m_oddPowFunction[64];
+    char                m_vectorPowFunction[64];
+    char                m_fmodFunction[64];
 
     bool                m_error;
 
