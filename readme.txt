@@ -9,6 +9,10 @@ open-source library that draws MilkDrop music visualizations with OpenGL.
 ProjectM-PC26 plays unlocked MilkDrop 3.37 and 3.40 presets (.milk, .milk2,
 .milk3), without webcam or 3D waves and shapes.
 
+It also reads and draws most .milk files made with BeatDrop, including its
+clock and date. Butterchurn presets that were converted to .milk files can be
+opened too, but most of them are drawn only in part, see "KNOWN LIMITS".
+
   This fork:         https://github.com/wb-harvey/ProjectM-PC26
   Original projectM: https://github.com/projectM-visualizer/projectm
 
@@ -29,6 +33,14 @@ The aim of ProjectM-PC26 is that existing presets look like they do in
 MilkDrop, without changing the preset files. Where projectM and MilkDrop
 disagree, MilkDrop's behavior is taken as the correct one, including its
 oddities, because preset authors designed their work around them.
+
+The two projects also have a different focus. projectM is dedicated to being
+cross-platform: it runs on Windows, macOS, Linux, Android and the web.
+ProjectM-PC26 concentrates on reliable performance on Windows computers.
+MilkDrop is a Windows program, and many of its behaviors come from Windows and
+Direct3D 9. They were not designed with porting to Mac and Linux in mind.
+Concentrating on Windows makes it possible to follow them closely and to test
+the results against MilkDrop itself on the same computer.
 
 
 WHAT IS DIFFERENT
@@ -95,8 +107,9 @@ WHAT IS THE SAME
   reports is different: 4.8.11. It is the fork's own number, not a version of
   the original projectM.
 - The preset format. Presets do not need to be converted.
-- The macOS, Linux, Android and web code is still included. The fork is
-  built and tested on Windows only.
+- The macOS, Linux, Android and web code of projectM is still included, but the
+  fork is built and tested on Windows only. For other systems, the original
+  projectM is the better choice.
 
 
 HOW IT WAS CHECKED
@@ -170,6 +183,14 @@ KNOWN LIMITS
   MilkDrop 3.40, with the same music, and look alike, except that 3D waves
   stay flat (the turning "3" in "MilkDrop 340"). The other 11 are locked
   and are refused.
+- BeatDrop: all 326 presets marked as BeatDrop presets in the test collection
+  draw without shader errors. They were not compared with BeatDrop itself.
+  Videos, animated .gif textures and mouse_clicked are not supported.
+- Butterchurn: its own files are JSON and can't be read. All of the 1,738
+  presets tested as .milk conversions open, but only 267 use nothing unknown.
+  The others contain shaders written in GLSL, which are ignored, or functions
+  that MilkDrop does not have, such as mod() and randint(). Equations with
+  such a function are left out.
 - There is no webcam. The webcam presets show the figure they draw when the
   camera is off. Waves and shapes are flat, also in presets that use the 3D
   settings of MilkDrop 3.40.
