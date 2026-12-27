@@ -102,25 +102,64 @@ WHAT IS THE SAME
 HOW IT WAS CHECKED
 ------------------
 
-The changes were compared with MilkDrop 3.37, with MilkDrop's own equation
-compiler and with Microsoft's Direct3D 9 shader compiler. Test collection:
-9,795 presets.
+Three things were used to judge the fork: MilkDrop 3.37 and 3.40 themselves,
+MilkDrop's own equation compiler, and Microsoft's Direct3D 9 shader compiler.
+compatibility.md lists which file types and syntax work in which program.
 
-- Loading: none crashes and none is refused.
+Tests against MilkDrop 3.40
+
+- Loading: all 464 unlocked .milk and .milk2 presets that come with it draw,
+  and so do its 9 unlocked .milk3 presets.
+- Shaders: the 1,197 shaders of the 464 presets were run both here and with
+  Microsoft's compiler, using MilkDrop 3.40's own definition file. 10 gave a
+  different picture at first. The faults behind them led to fixes, listed in
+  changelog.md.
+- Pictures: 16 presets, and later the .milk3 presets, were drawn by both
+  programs with the same music and compared side by side. They look alike,
+  except for 3D waves, see "KNOWN LIMITS".
+- Sound: the spectrum was measured in MilkDrop 3.40 with test tones and
+  follows those measurements. The tempo, hit and voice values follow its
+  manual, but are calculated in this library's own way.
+
+Community presets: more than 160,000 files
+
+In December 2026, 160,508 preset files collected from the community were
+loaded and drawn one after the other, with music. This includes the MilkDrop
+Megapack compiled by Incubo_ (93,928 files). Many files are variations of each
+other. The presets are not part of this repository.
+
+- Stability: no crash, no endless loop and no OpenGL error.
+- Unusable files: 3 were not presets (one empty, two ZIP archives), and the 11
+  locked .milk3 presets of MilkDrop 3.40 are refused.
+- Shader errors: 870 presets had one. Microsoft's compiler was used as the
+  referee. It accepts 487 of them, so the fault was here. All 487 are fixed
+  and were drawn again without errors.
+- The other 383 are refused by Microsoft's compiler, too. Nearly all are
+  mistakes by the authors, such as GLSL names in a MilkDrop shader. They draw
+  with a simple standard shader instead.
+- Speed: about 200 presets of the Megapack need more than 3 seconds to load,
+  the slowest about 35 seconds, because of very large shaders.
+- Dark presets: about 2,900 stay nearly black for the first 180 frames. Many
+  are dark by design or need the picture of an earlier preset. They were not
+  all examined, so some may still have a fault.
+
+The whole collection was run once, while the fixes were being made. After each
+round of fixes, the affected presets were drawn again, and the translated
+shaders of more than 22,000 others were compared with the version before, to
+make sure that they had not changed by accident.
+
+Detailed comparison: 9,795 presets
+
 - Equations: MilkDrop's compiler and the one used here agree on all 71,901
   equation blocks. Both reject the same 6, which are typing mistakes in the
   presets.
-- MilkDrop 3.40: all of the 464 unlocked presets that come with it draw. For
-  16 of them, the pictures were compared side by side with the same music,
-  and the spectrum was compared with test tones. The tempo, hit and voice
-  values follow its manual, but are calculated in projectM's own way.
-- Shaders: 2 presets have a shader that does not compile. Microsoft's
-  compiler rejects those two as well.
-- Shader results: with the same input, 15,866 of 15,895 shaders gave the same
-  picture as the Direct3D version.
+- Shaders: with the same input, 15,866 of 15,895 shaders gave the same picture
+  as the Direct3D version. 2 presets have a shader that does not compile.
+  Microsoft's compiler rejects those two as well.
 
 Loading without an error does not prove that every preset looks exactly right
-on screen. Only part of the collection was compared with MilkDrop by picture.
+on screen. Only a small part of the presets was compared with MilkDrop by
+picture.
 
 
 KNOWN LIMITS
