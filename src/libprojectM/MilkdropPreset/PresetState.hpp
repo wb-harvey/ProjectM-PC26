@@ -10,6 +10,7 @@
 #include "AudioVariables.hpp"
 #include "BlurTexture.hpp"
 #include "SpectrumTexture.hpp"
+#include "SystemClock.hpp"
 #include "WaveTexture.hpp"
 
 #include <Audio/FrameAudioData.hpp>
@@ -186,6 +187,8 @@ public:
         std::array<float, 4> date{};  //!< Year, month, day and seconds.
     };
     ShadertoyValues shadertoy; //!< The values for the current frame.
+
+    SystemClock clock; //!< Local date and time of the current frame.
 
     Renderer::Shader untexturedShader; //!< Shader used to draw untextured primitives, e.g. waveforms.
     Renderer::Shader texturedShader;   //!< Shader used to draw textured primitives, e.g. textured shapes and the warp mesh.

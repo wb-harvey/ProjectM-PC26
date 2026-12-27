@@ -108,6 +108,17 @@ const char* GLSLGenerator::s_reservedWord[] =
         "mat2",
         "mat3",
         "mat4",
+        "lessThan",
+        "lessThanEqual",
+        "greaterThan",
+        "greaterThanEqual",
+        "equal",
+        "notEqual",
+        "not",
+        "inverse",
+        "outerProduct",
+        "matrixCompMult",
+        "inversesqrt",
     };
 
 static const char* GetTypeName(const HLSLType& type)
@@ -860,7 +871,8 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
     else if (expression->nodeType == HLSLNodeType_IdentifierExpression)
     {
         HLSLIdentifierExpression* identifierExpression = static_cast<HLSLIdentifierExpression*>(expression);
-        OutputIdentifier(identifierExpression->name);
+        // A variable can have the name of a function, such as "sincos".
+        m_writer.Write("%s", GetSafeIdentifierName(identifierExpression->name));
     }
     else if (expression->nodeType == HLSLNodeType_ConstructorExpression)
     {
@@ -1135,9 +1147,13 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
 			m_writer.Write( "((" );
 			OutputExpression( conditionalExpression->condition, &kBoolType );
 			m_writer.Write( ")?(" );
-			OutputExpression( conditionalExpression->trueExpression, dstType );
+			// Both values need the same type, even if the shader mixes a single value with a vector.
+			const HLSLType* valueType = dstType != NULL || IsScalarType( conditionalExpression->expressionType ) ||
+			                            conditionalExpression->trueExpression->expressionType.baseType == conditionalExpression->falseExpression->expressionType.baseType
+			                            ? dstType : &conditionalExpression->expressionType;
+			OutputExpression( conditionalExpression->trueExpression, valueType );
 			m_writer.Write( "):(" );
-			OutputExpression( conditionalExpression->falseExpression, dstType );
+			OutputExpression( conditionalExpression->falseExpression, valueType );
 			m_writer.Write( "))" );
 		}
     }
@@ -1165,6 +1181,13 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
                 m_writer.Write("%s", m_scalarSwizzle4Function);
             }
             m_writer.Write("(");
+            OutputExpression(memberAccess->object);
+            m_writer.Write(")");
+        }
+        else if (memberAccess->object->expressionType.baseType == HLSLBaseType_Bool)
+        {
+            size_t const components = strlen(memberAccess->field);
+            m_writer.Write("%s(", components == 2 ? "bvec2" : components == 3 ? "bvec3" : components == 4 ? "bvec4" : "");
             OutputExpression(memberAccess->object);
             m_writer.Write(")");
         }
@@ -1247,7 +1270,22 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
         bool handled = false;
         const char* functionName = functionCall->function->name;
 
-        if (String_Equal(functionName, "tex3D") && functionCall->argument->expressionType.baseType == HLSLBaseType_Sampler2D)
+        if (functionCall->function->hidesIntrinsic)
+        {
+            // Defined in the shader, so the built-in function isn't meant.
+            m_writer.Write("%s(", GetFunctionName(functionCall->function));
+            OutputExpressionList(functionCall->argument, functionCall->function->argument);
+            m_writer.Write(")");
+            handled = true;
+        }
+        else if ((String_Equal(functionName, "tex2D") || String_Equal(functionName, "tex3D")) && functionCall->function->numArguments == 4)
+        {
+            m_writer.Write(m_versionLegacy ? "textureGradARB(" : "textureGrad(");
+            OutputExpressionList(functionCall->argument, functionCall->function->argument);
+            m_writer.Write(")");
+            handled = true;
+        }
+        else if (String_Equal(functionName, "tex3D") && functionCall->argument->expressionType.baseType == HLSLBaseType_Sampler2D)
         {
             // A flat image ignores the depth.
             HLSLType const coordinateType(HLSLBaseType_Float3);
@@ -1722,7 +1760,7 @@ void GLSLGenerator::OutputStatements(int indent, HLSLStatement* statement, const
 
             // Use an alternate name for the function which is supposed to be entry point
             // so that we can supply our own function which will be the actual entry point.
-            const char* functionName   = GetSafeIdentifierName(function->name);
+            const char* functionName   = GetFunctionName(function);
             const char* returnTypeName = GetTypeName(function->returnType);
 
             m_writer.BeginLine(indent, function->fileName, function->line);
@@ -2526,7 +2564,21 @@ void GLSLGenerator::OutputDeclaration(HLSLDeclaration* declaration, const bool s
 		if( lastDecl )
 			m_writer.Write( ", " );
 
-		OutputDeclarationBody( declaration->type, GetSafeIdentifierName( declaration->name ) );
+		if( skipAssignment && declaration->type.array && declaration->type.arraySize == NULL && declaration->assignment != NULL )
+		{
+			// The values are assigned later, and an array without a size can't be assigned as a whole.
+			int components = 0;
+			for( HLSLExpression* value = declaration->assignment; value != NULL; value = value->nextExpression )
+			{
+				components += baseTypeDescriptions[value->expressionType.baseType].numComponents * baseTypeDescriptions[value->expressionType.baseType].height;
+			}
+			int const elementComponents = baseTypeDescriptions[declaration->type.baseType].numComponents * baseTypeDescriptions[declaration->type.baseType].height;
+			m_writer.Write( "%s[%d]", GetSafeIdentifierName( declaration->name ), elementComponents > 0 ? components / elementComponents : components );
+		}
+		else
+		{
+			OutputDeclarationBody( declaration->type, GetSafeIdentifierName( declaration->name ) );
+		}
 
 		if( declaration->assignment != NULL )
 		{
@@ -2571,6 +2623,11 @@ void GLSLGenerator::OutputDeclarationAssignment(HLSLDeclaration* declaration)
            m_writer.Write("%s(", matrixCtorsId[ctor].c_str());
            OutputExpressionList(declaration->assignment);
            m_writer.Write(")");
+       }
+       else if (declaration->type.baseType == HLSLBaseType_UserDefined)
+       {
+           // The constructor of a structure needs the value of each field.
+           OutputExpressionList( declaration->assignment );
        }
        else
        {
@@ -2743,7 +2800,32 @@ const char* GLSLGenerator::GetSafeIdentifierName(const char* name) const
             return m_reservedWord[i];
         }
     }
+
+    // Two underscores are reserved in GLSL. The names of textures have to stay the same.
+    if (strstr(name, "__") != NULL && strncmp(name, "sampler_", 8) != 0 && strncmp(name, "texsize_", 8) != 0)
+    {
+        std::string safeName(name);
+        for (size_t found = safeName.find("__"); found != std::string::npos; found = safeName.find("__", found))
+        {
+            safeName.replace(found, 2, "_u_");
+        }
+        while (m_tree->GetContainsString(safeName.c_str()) && m_changedNames.count(safeName) == 0)
+        {
+            safeName += "u";
+        }
+        m_changedNames.insert(safeName);
+        return m_tree->AddString(safeName.c_str());
+    }
     return name;
+}
+
+const char* GLSLGenerator::GetFunctionName(const HLSLFunction* function) const
+{
+    if (function->hidesIntrinsic)
+    {
+        return m_tree->AddString((std::string(function->name) + "_user").c_str());
+    }
+    return GetSafeIdentifierName(function->name);
 }
 
 bool GLSLGenerator::ChooseUniqueName(const char* base, char* dst, int dstLength) const

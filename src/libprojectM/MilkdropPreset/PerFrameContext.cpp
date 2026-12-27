@@ -13,6 +13,10 @@
 namespace libprojectM {
 namespace MilkdropPreset {
 
+// Same order as the values in LoadStateVariables().
+static const std::array<const char*, PerFrameContext::ClockVariableCount> clockVariableNames{
+    "year", "month", "day", "weekday", "hour", "minute", "second", "milliseconds", "totalseconds"};
+
 PerFrameContext::PerFrameContext(projectm_eval_mem_buffer gmegabuf, PRJM_EVAL_F (*globalRegisters)[100])
     : perFrameCodeContext(projectm_eval_context_create(gmegabuf, globalRegisters))
 {
@@ -122,6 +126,20 @@ void PerFrameContext::RegisterBuiltinVariables()
     REG_VAR(blur2_max);
     REG_VAR(blur3_max);
     REG_VAR(blur1_edge_darken);
+
+    for (size_t index = 0; index < ClockVariableCount; index++)
+    {
+        clock_vars[index] = projectm_eval_context_register_variable(perFrameCodeContext, clockVariableNames[index]);
+    }
+}
+
+void PerFrameContext::FindClockVariables(const PresetState& state)
+{
+    for (size_t index = 0; index < ClockVariableCount; index++)
+    {
+        usesClock[index] = !SystemClock::IsAssigned(state.perFrameInitCode, clockVariableNames[index]) &&
+                           !SystemClock::IsAssigned(state.perFrameCode, clockVariableNames[index]);
+    }
 }
 
 void PerFrameContext::EvaluateInitCode(PresetState& state)
@@ -244,6 +262,19 @@ void PerFrameContext::LoadStateVariables(PresetState& state)
     *blur2_max = static_cast<PRJM_EVAL_F>(state.blur2Max);
     *blur3_max = static_cast<PRJM_EVAL_F>(state.blur3Max);
     *blur1_edge_darken = static_cast<PRJM_EVAL_F>(state.blur1EdgeDarken);
+
+    auto const& clock = state.clock;
+    std::array<double, ClockVariableCount> const clockValues{
+        static_cast<double>(clock.year), static_cast<double>(clock.month), static_cast<double>(clock.day),
+        static_cast<double>(clock.weekday), static_cast<double>(clock.hour), static_cast<double>(clock.minute),
+        static_cast<double>(clock.second), static_cast<double>(clock.milliseconds), clock.TotalSeconds()};
+    for (size_t index = 0; index < ClockVariableCount; index++)
+    {
+        if (usesClock[index])
+        {
+            *clock_vars[index] = static_cast<PRJM_EVAL_F>(clockValues[index]);
+        }
+    }
 }
 
 void PerFrameContext::CompilePerFrameCode(const std::string& perFrameCode)

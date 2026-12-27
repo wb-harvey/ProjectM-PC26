@@ -28,6 +28,8 @@ uniform float4   _c13;          // .xy = blur2_min, blur2_max
                                 // .zw = blur3_min, blur3_max
 uniform float4   _c14;          // mouse (MilkDrop 3): .xy = position, 0..1 from the top left, -1 if outside
                                 // .z = 1 while the left button is down, .w = 1 in the frame it is released
+uniform float4   _c15;          // clock (BeatDrop): hour, minute, second, seconds since midnight
+uniform float4   _c16;          // date (BeatDrop): year, month, day, weekday from 1 (Monday) to 7 (Sunday)
 uniform float4   _a0, _a1, _a2, _a3, _a4, _a5, _a6, _a7, _a8; // beat, onset, band and voice values (MilkDrop 3)
 uniform float4   _qa;           // q vars bank 1 [q1-q4]
 uniform float4   _qb;           // q vars bank 2 [q5-q8]
@@ -228,6 +230,18 @@ uniform float4x3 rot_rand4;
 #define mouse_w   _c14.w
 #define mouse_pos _c14.xy
 
+// Local date and time (BeatDrop).
+#define sysTime             _c15
+#define sysTimeHour         _c15.x
+#define sysTimeMinute       _c15.y
+#define sysTimeSecond       _c15.z
+#define sysTimeTotalSeconds _c15.w
+#define sysDate             _c16
+#define sysDateYear         _c16.x
+#define sysDateMonth        _c16.y
+#define sysDateDay          _c16.z
+#define sysDateWeekday      _c16.w
+
 // There is no camera, so it looks like it's switched off (MilkDrop 3).
 #define webcam_on       0.0
 #define webcam_new      0.0
@@ -248,14 +262,14 @@ uniform float4x3 rot_rand4;
 
 // Spectrum of the left channel (MilkDrop 3), 0..1, and its slowly falling peaks. The position is 0..1, or a frequency in Hz.
 #define HAS_FFT_PEAK 1
-#define get_fft(pos) (sqrt(tex2D(sampler_fft, float2(clamp((pos), 0.0, 1.0), 0.25)).x))
+#define get_fft(pos) (sqrt(tex2D(sampler_fft, float2(clamp((float)(pos), 0.0, 1.0), 0.25)).x))
 #define get_fft_hz(freq) get_fft((freq) / 22050.0)
-#define get_fft_peak(pos) (sqrt(tex2D(sampler_fft, float2(clamp((pos), 0.0, 1.0), 0.75)).x))
+#define get_fft_peak(pos) (sqrt(tex2D(sampler_fft, float2(clamp((float)(pos), 0.0, 1.0), 0.75)).x))
 #define get_fft_peak_hz(freq) get_fft_peak((freq) / 22050.0)
 
 // Waveform (MilkDrop 3), -1..1. The position is 0..1.
-#define get_wave_left(pos) (tex2D(sampler_wave, float2(clamp((pos), 0.0, 1.0), 0.25)).x)
-#define get_wave_right(pos) (tex2D(sampler_wave, float2(clamp((pos), 0.0, 1.0), 0.75)).x)
+#define get_wave_left(pos) (tex2D(sampler_wave, float2(clamp((float)(pos), 0.0, 1.0), 0.25)).x)
+#define get_wave_right(pos) (tex2D(sampler_wave, float2(clamp((float)(pos), 0.0, 1.0), 0.75)).x)
 #define get_wave(pos) ((get_wave_left(pos) + get_wave_right(pos)) * 0.5)
 
 #define lum(x) (dot(x,float3(0.32,0.49,0.29)))

@@ -60,6 +60,7 @@ void MilkdropPreset::Initialize(const Renderer::RenderContext& renderContext)
 {
     assert(renderContext.textureManager);
     m_state.renderContext = renderContext;
+    m_state.clock = SystemClock::Now();
     EquationCode::ResetLoopLimit();
 
     // Initialize variables and code now we have a proper render state.
@@ -319,6 +320,8 @@ void MilkdropPreset::InitializePreset(PresetFileParser& parsedFile)
 void MilkdropPreset::CompileCodeAndRunInitExpressions()
 {
     // Per-frame init and code
+    m_state.clock = SystemClock::Now();
+    m_perFrameContext.FindClockVariables(m_state);
     m_perFrameContext.LoadStateVariables(m_state);
     m_perFrameContext.EvaluateInitCode(m_state);
     m_perFrameContext.CompilePerFrameCode(m_state.perFrameCode);

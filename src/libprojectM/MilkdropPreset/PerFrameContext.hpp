@@ -4,6 +4,8 @@
 
 #include <projectm-eval.h>
 
+#include <array>
+
 namespace libprojectM {
 namespace MilkdropPreset {
 
@@ -37,6 +39,15 @@ public:
      * @brief Registers the state variables in the expression evaluator context.
      */
     void RegisterBuiltinVariables();
+
+    /**
+     * @brief Finds out which clock variables (BeatDrop) the preset uses.
+     *
+     * Presets of other programs can use names such as "day" for their own values. A name set by the preset itself doesn't
+     * get the value of the clock.
+     * @param state The preset state with the code.
+     */
+    void FindClockVariables(const PresetState& state);
 
     /**
      * @brief Loads the current state values into the expression evaluator variables.
@@ -146,6 +157,10 @@ public:
     PRJM_EVAL_F* blur2_max{};
     PRJM_EVAL_F* blur3_max{};
     PRJM_EVAL_F* blur1_edge_darken{};
+
+    static constexpr size_t ClockVariableCount = 9;            //!< Year, month, day, weekday, hour, minute, second, milliseconds, totalseconds.
+    std::array<PRJM_EVAL_F*, ClockVariableCount> clock_vars{}; //!< Clock variables of BeatDrop.
+    std::array<bool, ClockVariableCount> usesClock{};          //!< false if the preset sets the variable itself.
 
     PRJM_EVAL_F q_values_after_init_code[QVarCount]{};
 };

@@ -98,6 +98,8 @@ add_library(MilkdropPreset OBJECT
         AudioVariables.hpp
         SpectrumTexture.cpp
         SpectrumTexture.hpp
+        SystemClock.cpp
+        SystemClock.hpp
         Sprite.cpp
         ThickLine.cpp
         ThickLine.hpp

@@ -97,6 +97,22 @@ accepts, but projectM did not. All of them compile now:
   "sampler" hid the next line.
 - Lines continued with a backslash outside of macros.
 - A macro with the value `main`, and sampler names directly followed by an operator.
+- A variable can have the name of a function, such as `float2 sincos`. A function of the shader is used instead of the
+  built-in one with the same name and parameters, and can also be named like a function of GLSL, such as `lessThan`.
+- New: `radians()`, `degrees()`, `trunc()`, and `tex2D()` and `tex3D()` with derivatives as the 3rd and 4th parameter.
+- `sampler a, b, c;` and samplers named by a `#define` are found.
+- Structures can be set from a function or variable: `Ray ray = GetRay(uv);`
+- Arrays without a size, and with braces around each value: `static float2 ofs[] = {{0,0},{1,0}};`
+- `v == 0 ? 1 : v` with a vector, and `(z <= 0).x`.
+- Macros such as `(sin(x) + 1.) / 2.` lost their last character.
+- Names with two underscores in a row, `get_fft()` and `get_wave()` with a vector, and a line with only a constructor.
+
+### Added: clock and date of BeatDrop
+
+- In shaders: `sysTime`, `sysTimeHour`, `sysTimeMinute`, `sysTimeSecond`, `sysTimeTotalSeconds`, `sysDate`, `sysDateYear`,
+  `sysDateMonth`, `sysDateDay` and `sysDateWeekday` (1 is Monday, 7 is Sunday).
+- In per-frame equations: `year`, `month`, `day`, `weekday`, `hour`, `minute`, `second`, `milliseconds` and `totalseconds`.
+  If a preset sets one of these names itself, it keeps its own value.
 
 ### Added: double presets
 

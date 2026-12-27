@@ -421,6 +421,9 @@ static const EffectState pipelineStates[] = {
 const Intrinsic _intrinsic[] =
     {
         INTRINSIC_FLOAT1_FUNCTION( "abs" ),
+        INTRINSIC_FLOAT1_FUNCTION( "degrees" ),
+        INTRINSIC_FLOAT1_FUNCTION( "radians" ),
+        INTRINSIC_FLOAT1_FUNCTION( "trunc" ),
         INTRINSIC_FLOAT1_FUNCTION( "acos" ),
 
         Intrinsic( "any", HLSLBaseType_Bool, HLSLBaseType_Float ),
@@ -692,6 +695,7 @@ const Intrinsic _intrinsic[] =
 		Intrinsic("asuint",    HLSLBaseType_Uint, HLSLBaseType_Float),
 
         SAMPLER_INTRINSIC_FUNCTION("tex2D", HLSLBaseType_Sampler2D, HLSLBaseType_Float2),
+        Intrinsic("tex2D", HLSLBaseType_Float4, HLSLBaseType_Sampler2D, HLSLBaseType_Float2, HLSLBaseType_Float2, HLSLBaseType_Float2), // With derivatives.
 
         Intrinsic("tex2Dproj", HLSLBaseType_Float4, HLSLBaseType_Sampler2D, HLSLBaseType_Float4),
 
@@ -716,6 +720,7 @@ const Intrinsic _intrinsic[] =
 
         Intrinsic("tex3D",     HLSLBaseType_Float4, HLSLBaseType_Sampler3D, HLSLBaseType_Float3),
         Intrinsic("tex3D",     HLSLBaseType_Float4, HLSLBaseType_Sampler2D, HLSLBaseType_Float3), // Samplers without dimensions.
+        Intrinsic("tex3D",     HLSLBaseType_Float4, HLSLBaseType_Sampler3D, HLSLBaseType_Float3, HLSLBaseType_Float3, HLSLBaseType_Float3), // With derivatives.
         Intrinsic("tex3Dlod",  HLSLBaseType_Float4, HLSLBaseType_Sampler3D, HLSLBaseType_Float4),
         Intrinsic("tex3Dbias", HLSLBaseType_Float4, HLSLBaseType_Sampler3D, HLSLBaseType_Float4),
         Intrinsic("tex3Dsize", HLSLBaseType_Int3, HLSLBaseType_Sampler3D),
@@ -1565,6 +1570,10 @@ bool HLSLParser::ParseTopLevel(HLSLStatement*& statement)
             // Function declaration.
 
             HLSLFunction* function = m_tree->AddNode<HLSLFunction>(fileName, line);
+            for (int i = 0; i < _numIntrinsics && !function->hidesIntrinsic; ++i)
+            {
+                function->hidesIntrinsic = String_Equal(globalName, _intrinsic[i].function.name);
+            }
             function->name                  = globalName;
             function->returnType.baseType   = type.baseType;
             function->returnType.typeName   = type.typeName;
@@ -2009,7 +2018,15 @@ bool HLSLParser::ParseStatement(HLSLStatement*& statement, const HLSLType& retur
     HLSLDeclaration* declaration = NULL;
     HLSLExpression*  expression  = NULL;
 
-    if (ParseDeclaration(declaration))
+    // A line can start with a constructor instead of a declaration, e.g. "float2(1, 2);", which has no effect.
+    const char* next = m_tokenizer.getCurrentPos();
+    while (*next == ' ' || *next == '\t')
+    {
+        next++;
+    }
+    bool const isConstructor = m_tokenizer.GetToken() >= HLSLToken_Float && m_tokenizer.GetToken() <= HLSLToken_Uint4 && *next == '(';
+
+    if (!isConstructor && ParseDeclaration(declaration))
     {
         statement = declaration;
     }
@@ -2043,8 +2060,6 @@ bool HLSLParser::ParseDeclaration(HLSLDeclaration*& declaration)
         return false;
     }
 
-    bool allowUnsizedArray = true;  // @@ Really?
-
     HLSLDeclaration * firstDeclaration = NULL;
     HLSLDeclaration * lastDeclaration = NULL;
 
@@ -2059,12 +2074,8 @@ bool HLSLParser::ParseDeclaration(HLSLDeclaration*& declaration)
         if (Accept('['))
         {
             type.array = true;
-            // Optionally allow no size to the specified for the array.
-            if (Accept(']') && allowUnsizedArray)
-            {
-                return true;
-            }
-            if (!ParseExpression(type.arraySize) || !Expect(']'))
+            // The size can be missing, then the number of values counts.
+            if (!Accept(']') && (!ParseExpression(type.arraySize) || !Expect(']')))
             {
                 return false;
             }
@@ -2111,8 +2122,8 @@ bool HLSLParser::ParseDeclarationAssignment(HLSLDeclaration* declaration)
         // Handle array initialization syntax.
         if (declaration->type.array)
         {
-            int numValues = 0;
-            if (!Expect('{') || !ParseExpressionList('}', true, declaration->assignment, numValues))
+            HLSLExpression* lastValue = NULL;
+            if (!Expect('{') || !ParseArrayValues(declaration->assignment, lastValue))
             {
                 return false;
             }
@@ -2446,6 +2457,22 @@ bool HLSLParser::ParseBinaryOperators(int priority, HLSLExpression*& expression)
             conditionalExpression->trueExpression  = expression1;
             conditionalExpression->falseExpression = expression2;
             conditionalExpression->expressionType  = expression1->expressionType;
+
+            // A single value is used for all components if the condition or the other value is a vector.
+            int const components1 = baseTypeDescriptions[expression1->expressionType.baseType].numComponents;
+            int const components2 = baseTypeDescriptions[expression2->expressionType.baseType].numComponents;
+            if (IsScalarType(expression1->expressionType) && IsVectorType(expression2->expressionType) &&
+                (!IsVectorType(conditionalExpression->condition->expressionType) ||
+                 baseTypeDescriptions[conditionalExpression->condition->expressionType.baseType].numComponents == components2))
+            {
+                conditionalExpression->expressionType = expression2->expressionType;
+            }
+            else if (IsVectorType(conditionalExpression->condition->expressionType) && components1 == 1 && components2 == 1)
+            {
+                static const HLSLBaseType floatTypes[] = {HLSLBaseType_Float, HLSLBaseType_Float2, HLSLBaseType_Float3, HLSLBaseType_Float4};
+                int const components = baseTypeDescriptions[conditionalExpression->condition->expressionType.baseType].numComponents;
+                conditionalExpression->expressionType.baseType = floatTypes[components - 1];
+            }
 
             expression = conditionalExpression;
         }
@@ -2917,6 +2944,53 @@ bool HLSLParser::ParseExpressionList(int endToken, bool allowEmptyEnd, HLSLExpre
         }
         lastExpression = expression;
         ++numExpressions;
+    }
+    return true;
+}
+
+// Reads the values of an array up to the closing brace. Braces around the elements, like in {{0, 0}, {1, 0}}, don't matter.
+bool HLSLParser::ParseArrayValues(HLSLExpression*& firstExpression, HLSLExpression*& lastExpression)
+{
+    if (!AddLevel())
+    {
+        return false;
+    }
+    bool needsComma = false;
+    while (!Accept('}'))
+    {
+        if (CheckForUnexpectedEndOfStream('}') || (needsComma && !Expect(',')))
+        {
+            return false;
+        }
+        // The list can end with a comma.
+        if (needsComma && Accept('}'))
+        {
+            break;
+        }
+        needsComma = true;
+        if (Accept('{'))
+        {
+            if (!ParseArrayValues(firstExpression, lastExpression))
+            {
+                return false;
+            }
+            continue;
+        }
+
+        HLSLExpression* expression = NULL;
+        if (!ParseExpression(expression))
+        {
+            return false;
+        }
+        if (firstExpression == NULL)
+        {
+            firstExpression = expression;
+        }
+        else
+        {
+            lastExpression->nextExpression = expression;
+        }
+        lastExpression = expression;
     }
     return true;
 }
@@ -3584,6 +3658,10 @@ static void AppendMacroSource(std::string& value, const char* start, size_t leng
 // A simple name doesn't need any, and they aren't allowed if the macro is used as the name of a new variable.
 static bool MacroNeedsParentheses(const HLSLMacro* macro)
 {
+    if (macro->startsWithParentheses)
+    {
+        return false;
+    }
     const char* c = macro->value;
     while (isalnum(static_cast<unsigned char>(*c)) || *c == '_')
     {
@@ -4061,7 +4139,13 @@ bool HLSLParser::ParsePreprocessorDefine()
     }
 
     // Remove extra parenthesis
-    if (value[0] == '(')
+    value.erase(value.find_last_not_of(" \t\r") + 1);
+    if (value[0] == '(' && value.back() != ')')
+    {
+        // Only the first part is in parentheses, as in "(a + 1.) / 2.".
+        macro->startsWithParentheses = true;
+    }
+    else if (value[0] == '(')
     {
         value.erase(value.length()-1, 1);
         value.erase(0, 1);
@@ -4183,6 +4267,7 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
             macro->argument = macro->macroAliased->argument;
             macro->numArguments = macro->macroAliased->numArguments;
             macro->value = macro->macroAliased->value;
+            macro->startsWithParentheses = macro->macroAliased->startsWithParentheses;
         }
 
         index++;
@@ -4974,7 +5059,8 @@ const HLSLFunction* HLSLParser::MatchFunctionCall(const HLSLFunctionCall* functi
                 matchedFunction = function;
                 numMatchedOverloads = 1;
             }
-            else if (result == FunctionsEqual)
+            // A function of the shader hides the built-in one with the same parameters.
+            else if (result == FunctionsEqual && (matchedFunction == NULL || !matchedFunction->hidesIntrinsic))
             {
                 ++numMatchedOverloads;
             }

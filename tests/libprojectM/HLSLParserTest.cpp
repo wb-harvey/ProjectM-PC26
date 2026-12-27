@@ -442,3 +442,74 @@ TEST(HLSLParser, VolumeSampleOfFlatTexture)
 {
     EXPECT_TRUE(Contains(Translate("sampler2D sampler_a;", "c = tex3D(sampler_a, float3(uv, 1)).x;"), "texture(sampler_a, ("));
 }
+
+TEST(HLSLParser, VariableNamedLikeFunction)
+{
+    auto const result = Translate("", "float2 sincos = float2(sin(1.0), cos(1.0)); c = 7 * sincos.x;");
+    EXPECT_FALSE(Contains(result, "error"));
+    EXPECT_FALSE(Contains(result, "sincos0"));
+}
+
+TEST(HLSLParser, FunctionNamedLikeBuiltIn)
+{
+    // The function of the shader is used, not the built-in one.
+    auto const result = Translate("float saturate(float x) { return clamp(x, 0.0, 0.5); }", "c = saturate(uv.x);");
+    EXPECT_TRUE(Contains(result, "float saturate_user("));
+    EXPECT_TRUE(Contains(result, "saturate_user((uv).x)"));
+
+    // GLSL has its own lessThan() with another result.
+    EXPECT_TRUE(Contains(Translate("float lessThan(float2 a, float2 b) { return 1; }", "c = lessThan(uv, uv);"), "float lessThan0("));
+}
+
+TEST(HLSLParser, MoreBuiltInFunctions)
+{
+    auto const result = Translate("", "float3 v = radians(float3(180, 90, 0)) + trunc(uv.xyx) + degrees(uv.x); c = v.x;");
+    EXPECT_FALSE(Contains(result, "error"));
+    EXPECT_TRUE(Contains(result, "radians(vec3"));
+    EXPECT_TRUE(Contains(result, "trunc("));
+
+    // A texture can be read with its derivatives.
+    EXPECT_TRUE(Contains(Translate("sampler3D sampler_a;", "c = tex3D(sampler_a, uv.x, uv.y, 1).x;"), "textureGrad(sampler_a, vec3 ("));
+    EXPECT_TRUE(Contains(Translate("sampler2D sampler_a;", "c = tex2D(sampler_a, uv, uv, uv).x;"), "textureGrad(sampler_a, "));
+}
+
+TEST(HLSLParser, ConditionWithVectors)
+{
+    EXPECT_TRUE(Contains(Translate("", "float4 v = uv.xyxy; v = (v == 0.0 ? 1.0 : v); c = v.x;"), ", vec4 (1.0), v )") ||
+                Contains(Translate("", "float4 v = uv.xyxy; v = (v == 0.0 ? 1.0 : v); c = v.x;"), ", vec4 (float(1)), v )"));
+    EXPECT_FALSE(Contains(Translate("", "float2 v = uv > 0.5 ? 1 : 0; c = v.y;"), "error"));
+    EXPECT_FALSE(Contains(Translate("", "c = (uv.x <= 0).x;"), ").x);"));
+}
+
+TEST(HLSLParser, StructureFromFunction)
+{
+    auto const result = Translate("struct Ray { float3 o; float3 d; }; Ray Get() { Ray r; r.o = 0; r.d = 1; return r; }", "Ray ray = Get(); c = ray.d.x;");
+    EXPECT_TRUE(Contains(result, "Ray ray = Get()"));
+}
+
+TEST(HLSLParser, NestedArrayValues)
+{
+    auto const result = Translate("static float2 ofs[] = {{0,0},{1,0}};", "c = ofs[1].x;");
+    EXPECT_TRUE(Contains(result, "vec2 ofs[2]"));
+    EXPECT_TRUE(Contains(result, "vec2(0, 0), vec2(1, 0)"));
+    EXPECT_FALSE(Contains(Translate("", "float a[] = {1, 2, 3}; c = a[2];"), "error"));
+}
+
+TEST(HLSLParser, ConstructorAsStatement)
+{
+    EXPECT_FALSE(Contains(Translate("", "float2(uv.x + 1, 2); c = 1;"), "error"));
+}
+
+TEST(HLSLParser, NameWithTwoUnderscores)
+{
+    auto const result = Translate("", "float a__0 = 1; c = a__0;");
+    EXPECT_FALSE(Contains(result, "a__0"));
+    EXPECT_TRUE(Contains(result, "a_u_0"));
+}
+
+TEST(HLSLParser, MacroStartingWithParentheses)
+{
+    auto const result = Translate("#define wave(x) (sin(x) + 1.) / 2.\n", "c = wave(\n uv.x * 2\n );");
+    EXPECT_FALSE(Contains(result, "error"));
+    EXPECT_FALSE(Contains(Translate("#define both (1. + 2.) * (3. + 4.)\n", "c = both;"), "error"));
+}

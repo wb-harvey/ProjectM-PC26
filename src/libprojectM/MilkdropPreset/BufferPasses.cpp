@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <ctime>
 
 #ifdef MILKDROP_PRESET_DEBUG
 #include <iostream>
@@ -258,18 +257,9 @@ void BufferPasses::UpdateValues(PresetState& presetState)
     }
     values.mouseDown = context.mouseDown;
 
-    std::time_t const now = std::time(nullptr);
-    std::tm date{};
-#ifdef _WIN32
-    bool const isValid = localtime_s(&date, &now) == 0;
-#else
-    bool const isValid = localtime_r(&now, &date) != nullptr;
-#endif
-    if (isValid)
-    {
-        values.date = {static_cast<float>(date.tm_year + 1900), static_cast<float>(date.tm_mon), static_cast<float>(date.tm_mday),
-                       static_cast<float>(date.tm_hour * 3600 + date.tm_min * 60 + date.tm_sec)};
-    }
+    auto const& clock = presetState.clock;
+    values.date = {static_cast<float>(clock.year), static_cast<float>(std::max(0, clock.month - 1)), static_cast<float>(clock.day),
+                   static_cast<float>(clock.hour * 3600 + clock.minute * 60 + clock.second)};
 }
 
 } // namespace MilkdropPreset

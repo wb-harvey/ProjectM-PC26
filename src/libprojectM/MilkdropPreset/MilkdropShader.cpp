@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <map>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -297,6 +298,15 @@ void MilkdropShader::LoadVariables(const PresetState& presetState, const PerFram
                                        mouse.mouseY < 0.0f ? -1.0f : 1.0f - mouse.mouseY,
                                        mouse.mouseDown ? 1.0f : 0.0f,
                                        mouse.mouseReleased ? 1.0f : 0.0f});
+    auto const& clock = presetState.clock;
+    m_shader.SetUniformFloat4("_c15", {static_cast<float>(clock.hour),
+                                       static_cast<float>(clock.minute),
+                                       static_cast<float>(clock.second),
+                                       static_cast<float>(clock.TotalSeconds())});
+    m_shader.SetUniformFloat4("_c16", {static_cast<float>(clock.year),
+                                       static_cast<float>(clock.month),
+                                       static_cast<float>(clock.day),
+                                       static_cast<float>(clock.weekday)});
 
     auto const& extra = presetState.audioData.extra;
     for (size_t i = 0; i < Audio::ExtraValueCount; i += 4)
@@ -675,12 +685,32 @@ void MilkdropShader::GetReferencedSamplers(const std::string& program)
     }
 
     // MilkDrop also accepts samplers without the "sampler_" prefix. The whole name is the name of the texture then.
-    static const std::regex plainSampler("\\bsampler(2D|3D)?\\s+(?!sampler_)([A-Za-z_]\\w*)\\s*(?=[;=])", std::regex::optimize);
-    m_plainSamplerNames.clear();
-    for (std::sregex_iterator match(stripped.begin(), stripped.end(), plainSampler); match != std::sregex_iterator(); ++match)
+    // Several names can follow, and each one can be a macro with the real name as its value.
+    static const std::regex samplerList("\\bsampler(2D|3D)?\\s+([A-Za-z_]\\w*(\\s*,\\s*[A-Za-z_]\\w*)*)\\s*(?=[;=])", std::regex::optimize);
+    static const std::regex nameMacro("#[ \\t]*define[ \\t]+([A-Za-z_]\\w*)[ \\t]+([A-Za-z_]\\w*)[ \\t\\r]*(?=\\n|$)", std::regex::optimize);
+    static const std::regex identifier("\\w+", std::regex::optimize);
+    std::map<std::string, std::string> macros;
+    for (std::sregex_iterator match(stripped.begin(), stripped.end(), nameMacro); match != std::sregex_iterator(); ++match)
     {
-        m_plainSamplerNames.insert((*match)[2].str());
-        m_samplerNames.insert((*match)[2].str());
+        macros[(*match)[1].str()] = (*match)[2].str();
+    }
+    m_plainSamplerNames.clear();
+    for (std::sregex_iterator match(stripped.begin(), stripped.end(), samplerList); match != std::sregex_iterator(); ++match)
+    {
+        std::string const names = (*match)[2].str();
+        for (std::sregex_iterator name(names.begin(), names.end(), identifier); name != std::sregex_iterator(); ++name)
+        {
+            std::string sampler = name->str();
+            for (int level = 0; level < 10 && macros.count(sampler) != 0; ++level)
+            {
+                sampler = macros[sampler];
+            }
+            if (sampler.compare(0, 8, "sampler_") != 0 && sampler != "main")
+            {
+                m_plainSamplerNames.insert(sampler);
+                m_samplerNames.insert(sampler);
+            }
+        }
     }
 
     // Also search for texsize usage, some presets don't reference the sampler.

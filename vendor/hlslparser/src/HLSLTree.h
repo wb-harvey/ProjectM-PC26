@@ -538,6 +538,7 @@ struct HLSLFunction : public HLSLStatement
         numArguments    = 0;
         numOutputArguments = 0;
         forward         = NULL;
+        hidesIntrinsic  = false;
     }
     const char*         name;
     HLSLType            returnType;
@@ -548,6 +549,7 @@ struct HLSLFunction : public HLSLStatement
     HLSLArgument*       argument;
     HLSLStatement*      statement;
     HLSLFunction*       forward; // Which HLSLFunction this one forward-declares
+    bool                hidesIntrinsic; // Defined in the shader with the name of a built-in function
 };
 
 /** Declaration of an argument to a function. */
@@ -584,6 +586,7 @@ struct HLSLMacro : public HLSLStatement
     unsigned int        numArguments{};
     const char*         value{};
     HLSLMacro*          macroAliased{};
+    bool                startsWithParentheses{false}; // The value starts with an expression in parentheses, but goes on after it.
 };
 
 /** A expression which forms a complete statement. */

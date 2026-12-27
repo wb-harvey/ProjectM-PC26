@@ -13,6 +13,10 @@
 #include "CodeWriter.h"
 #include "HLSLTree.h"
 
+#include <map>
+#include <set>
+#include <string>
+
 namespace M4
 {
 
@@ -124,6 +128,7 @@ private:
     /** Generates a name of the format "base+n" where n is an integer such that the name
      * isn't used in the syntax tree. */
     bool ChooseUniqueName(const char* base, char* dst, int dstLength) const;
+    const char* GetFunctionName(const HLSLFunction* function) const;
 
     const char* GetBuiltInSemantic(const char* semantic, AttributeModifier modifier, int* outputIndex = 0);
     const char* GetAttribQualifier(AttributeModifier modifier);
@@ -132,7 +137,7 @@ private:
 
 private:
 
-    static const int    s_numReservedWords = 75;
+    static const int    s_numReservedWords = 86;
     static const char*  s_reservedWord[s_numReservedWords];
 
     CodeWriter          m_writer;
@@ -185,6 +190,7 @@ private:
 
     std::vector<matrixCtor> matrixCtors;
     std::map<matrixCtor,std::string> matrixCtorsId;
+    mutable std::set<std::string> m_changedNames; // Names which got other characters than in the shader.
     std::vector<HLSLDeclaration*> globalVarsAssignments;
 
 };
