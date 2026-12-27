@@ -28,6 +28,10 @@ Damaged presets and invalid sound could stop the application:
 - Unused textures were never removed if all of them had the same age.
 - Constants in shaders which can't be calculated, such as `5/0`, one without a value or one using itself, crashed or never
   ended. Whole numbers are never divided by -1 anymore, which crashes the shader compiler of some graphics drivers.
+- `%=` and changes to a matrix row, such as `m[0] += 1`, doubled the shader code for each level if they were nested in their
+  own index. More than four levels are refused now.
+- An array of structures with starting values, such as `S s[2] = {{1, 2}, {3, 4}}`, crashed in versions between 4.8.11-rc1
+  and this one. It works now.
 - Damaged images in the texture folders could crash, freeze or overwrite memory. The image reader is a current version now
   (stb_image 2.34 instead of 2.05). Images can have up to 16,384 pixels in each direction, and 67 million in all. The
   formats PVR and PKM, for phones, are gone.

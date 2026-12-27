@@ -2573,7 +2573,9 @@ void GLSLGenerator::OutputDeclaration(HLSLDeclaration* declaration, const bool s
 				components += baseTypeDescriptions[value->expressionType.baseType].numComponents * baseTypeDescriptions[value->expressionType.baseType].height;
 			}
 			int const elementComponents = baseTypeDescriptions[declaration->type.baseType].numComponents * baseTypeDescriptions[declaration->type.baseType].height;
-			m_writer.Write( "%s[%d]", GetSafeIdentifierName( declaration->name ), elementComponents > 0 ? components / elementComponents : components );
+			int const elements = declaration->type.baseType == HLSLBaseType_UserDefined ? GetStructArraySize( declaration )
+			                     : elementComponents > 0 ? components / elementComponents : components;
+			m_writer.Write( "%s[%d]", GetSafeIdentifierName( declaration->name ), elements );
 		}
 		else
 		{
@@ -2638,8 +2640,76 @@ void GLSLGenerator::OutputDeclarationAssignment(HLSLDeclaration* declaration)
    }
 }
 
+int GLSLGenerator::GetStructValueCount(HLSLDeclaration* declaration) const
+{
+    HLSLStruct* const structure = m_tree->FindGlobalStruct(declaration->type.typeName);
+    if (structure == NULL || declaration->assignment == NULL || declaration->assignment->expressionType.baseType == HLSLBaseType_UserDefined)
+    {
+        return 1;
+    }
+    int fields = 0;
+    for (HLSLStructField* field = structure->field; field != NULL; field = field->nextField)
+    {
+        ++fields;
+    }
+    return fields > 0 ? fields : 1;
+}
+
+int GLSLGenerator::GetStructArraySize(HLSLDeclaration* declaration) const
+{
+    int values = 0;
+    for (HLSLExpression* value = declaration->assignment; value != NULL; value = value->nextExpression)
+    {
+        ++values;
+    }
+    int const valuesPerElement = GetStructValueCount(declaration);
+    return (values + valuesPerElement - 1) / valuesPerElement;
+}
+
+void GLSLGenerator::OutputStructArrayInitializer(HLSLDeclaration* declaration)
+{
+    const char* typeName = GetTypeName(declaration->type);
+    int const valuesPerElement = GetStructValueCount(declaration);
+    m_writer.Write("%s[]( ", typeName);
+    if (valuesPerElement == 1)
+    {
+        OutputExpressionList(declaration->assignment);
+    }
+    else
+    {
+        // The list has the values of all fields, but GLSL needs one constructor per structure.
+        HLSLStruct* const structure = m_tree->FindGlobalStruct(declaration->type.typeName);
+        HLSLStructField* field = NULL;
+        for (HLSLExpression* value = declaration->assignment; value != NULL; value = value->nextExpression)
+        {
+            if (field == NULL)
+            {
+                field = structure->field;
+                m_writer.Write("%s(", typeName);
+            }
+            OutputExpression(value, &field->type);
+            field = field->nextField;
+            if (field == NULL || value->nextExpression == NULL)
+            {
+                m_writer.Write(")");
+            }
+            if (value->nextExpression != NULL)
+            {
+                m_writer.Write(", ");
+            }
+        }
+    }
+    m_writer.Write(" )");
+}
+
 void GLSLGenerator::OutputArrayInitializer(HLSLDeclaration* declaration)
 {
+    if (declaration->type.baseType == HLSLBaseType_UserDefined)
+    {
+        OutputStructArrayInitializer(declaration);
+        return;
+    }
+
     const char* typeName = GetTypeName(declaration->type);
     int const elementComponents = baseTypeDescriptions[declaration->type.baseType].numComponents *
                                   baseTypeDescriptions[declaration->type.baseType].height;
@@ -2675,7 +2745,7 @@ void GLSLGenerator::OutputArrayInitializer(HLSLDeclaration* declaration)
             allComponents.emplace_back(value, description.numComponents > 1 ? component : -1);
         }
     }
-    if (isVectorSplit && allComponents.size() == static_cast<size_t>(components) && components % elementComponents == 0)
+    if (isVectorSplit && elementComponents > 0 && allComponents.size() == static_cast<size_t>(components) && components % elementComponents == 0)
     {
         for (int i = 0; i < components; ++i)
         {
@@ -2698,7 +2768,7 @@ void GLSLGenerator::OutputArrayInitializer(HLSLDeclaration* declaration)
             }
         }
     }
-    else if (!isFlatList || components % elementComponents != 0)
+    else if (!isFlatList || elementComponents == 0 || components % elementComponents != 0)
     {
         OutputExpressionList(declaration->assignment);
     }

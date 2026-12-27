@@ -513,3 +513,46 @@ TEST(HLSLParser, MacroStartingWithParentheses)
     EXPECT_FALSE(Contains(result, "error"));
     EXPECT_FALSE(Contains(Translate("#define both (1. + 2.) * (3. + 4.)\n", "c = both;"), "error"));
 }
+
+TEST(HLSLParser, ArrayOfStructures)
+{
+    std::string const structure = "struct S { float3 a; float b; };";
+
+    // Crashed with a division by zero.
+    auto const nested = Translate(structure, "S s[2] = {{float3(1, 2, 3), 4}, {float3(5, 6, 7), 8}}; c = s[1].b;");
+    EXPECT_FALSE(Contains(nested, "error"));
+    EXPECT_TRUE(Contains(nested, "S[]( S(vec3"));
+    EXPECT_TRUE(Contains(nested, "), S(vec3"));
+
+    EXPECT_TRUE(Contains(Translate(structure, "S t; S s[2] = {t, t}; c = s[1].b;"), "S[]( t, t )"));
+    EXPECT_TRUE(Contains(Translate(structure + "static S s[] = {{float3(1, 2, 3), 4}, {float3(5, 6, 7), 8}};", "c = s[1].b;"), "S s[2]"));
+
+    // Values which don't fit are refused by the shader compiler, but must not crash.
+    Translate(structure, "S s[2] = {1, 2, 3}; c = 1;");
+    Translate("struct E {};", "E e[2] = {1, 2}; c = 1;");
+}
+
+TEST(HLSLParser, NestedAssignmentsInTarget)
+{
+    auto const nest = [](const std::string& before, const std::string& after, int levels) {
+        std::string target = "0";
+        for (int i = 0; i < levels; ++i)
+        {
+            target = before + target + after;
+        }
+        return target;
+    };
+
+    // Each level doubles the code, so 40 levels never ended.
+    EXPECT_EQ(Translate("", "int x[4]; x[0] = 0; " + nest("x[", "] %= 2", 40) + "; c = 1;"), "parse error");
+    EXPECT_EQ(Translate("", "float2x2 m = 1; " + nest("(m[", "] += 1).x", 40) + "; c = 1;"), "parse error");
+    EXPECT_FALSE(Contains(Translate("", "int x[4]; x[0] = 0; " + nest("x[", "] %= 2", 2) + "; c = 1;"), "error"));
+
+    // Many of them side by side or on the right side are no problem.
+    std::string many = "float a = 5; float2x2 m = 1; ";
+    for (int i = 0; i < 100; ++i)
+    {
+        many += "a %= 3; m[1] += a; ";
+    }
+    EXPECT_FALSE(Contains(Translate("", many + "a %= a %= a %= a %= a %= a %= 3; c = a;"), "error"));
+}

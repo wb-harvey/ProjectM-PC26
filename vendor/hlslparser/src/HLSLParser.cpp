@@ -2200,10 +2200,12 @@ bool HLSLParser::CheckTypeCast(const HLSLType& srcType, const HLSLType& dstType)
 
 bool HLSLParser::ParseExpression(HLSLExpression*& expression)
 {
+    int const outerRepeatedTargets = m_numRepeatedTargets;
     if (!ParseBinaryExpression(0, expression))
     {
         return false;
     }
+    int const repeatedTargets = m_numRepeatedTargets - outerRepeatedTargets;
 
     HLSLBinaryOp assignOp;
     bool const isModulo = Accept(HLSLToken_ModEqual);
@@ -2233,10 +2235,22 @@ bool HLSLParser::ParseExpression(HLSLExpression*& expression)
             }
             expression2 = modulo;
         }
+        bool isMatrixRow = false;
         if (expression->nodeType == HLSLNodeType_ArrayAccess)
         {
             HLSLType const& arrayType = static_cast<HLSLArrayAccess*>(expression)->array->expressionType;
-            m_tree->assignsMatrixRow = m_tree->assignsMatrixRow || (!arrayType.array && IsMatrixType(arrayType.baseType));
+            isMatrixRow = !arrayType.array && IsMatrixType(arrayType.baseType);
+            m_tree->assignsMatrixRow = m_tree->assignsMatrixRow || isMatrixRow;
+        }
+        if (isModulo || (isMatrixRow && assignOp != HLSLBinaryOp_Assign))
+        {
+            // The target is written twice in GLSL, so each such assignment inside of another one's target doubles the code.
+            if (repeatedTargets >= s_maxRepeatedTargets)
+            {
+                m_tokenizer.Error("code is nested too deeply");
+                return false;
+            }
+            ++m_numRepeatedTargets;
         }
         HLSLBinaryExpression* binaryExpression = m_tree->AddNode<HLSLBinaryExpression>(expression->fileName, expression->line);
         binaryExpression->binaryOp = assignOp;

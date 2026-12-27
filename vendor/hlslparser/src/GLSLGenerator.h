@@ -101,6 +101,10 @@ private:
     void OutputDeclaration(const HLSLType& type, const char* name);
     void OutputDeclarationAssignment(HLSLDeclaration* declaration);
     void OutputArrayInitializer(HLSLDeclaration* declaration);
+    // Number of values in the list for one structure of the array: 1, or one per field.
+    int GetStructValueCount(HLSLDeclaration* declaration) const;
+    int GetStructArraySize(HLSLDeclaration* declaration) const;
+    void OutputStructArrayInitializer(HLSLDeclaration* declaration);
     void OutputCast(const HLSLType& type);
 
     void OutputSetOutAttribute(const char* semantic, const char* resultName);

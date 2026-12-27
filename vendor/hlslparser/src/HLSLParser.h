@@ -166,6 +166,7 @@ private:
 
     static const int s_maxNesting = 250;
     static const int s_maxHeight = 500;
+    static const int s_maxRepeatedTargets = 4; // In the target of one assignment.
     static const int s_maxMacroNesting = 100;
     static const size_t s_maxMacroSize = 4 * 1024 * 1024;
 
@@ -184,6 +185,7 @@ private:
     Array<HLSLMacro*>       m_macros;
     int                     m_numGlobals;
     int                     m_numRenamedVariables = 0;
+    int                     m_numRepeatedTargets = 0;  // Number of assignments so far with a target which is written twice in GLSL.
     int                     m_nesting = 0;             // Number of nested statements and expressions being parsed.
     int                     m_height = 0;              // Height of the highest tree in the current expression.
     int                     m_macroNesting = 0;        // Number of nested macro calls being processed.
