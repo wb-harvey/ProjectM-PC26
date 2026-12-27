@@ -3,12 +3,42 @@
 ProjectM-PC26 plays unlocked MilkDrop 3.37 and 3.40 presets (`.milk`, `.milk2`, `.milk3`), without webcam or 3D waves and
 shapes.
 
-Version 4.8.11, based on libprojectM 4.1.8. Changed in December 2026: many presets that stayed black in projectM now
-draw like they do in MilkDrop (reading of equations, shader arithmetic, textured shapes, waveforms, blur, 3D noise,
-pixel alignment and colors). The MilkDrop 3 extras, including .milk2 double presets and .milk3 presets with buffers, are supported. On Windows, build
-with `build-windows.ps1`. See [readme.txt](readme.txt) for the differences and [changelog.md](changelog.md) for the changes.
+It also reads and draws most `.milk` files made with BeatDrop, including its clock and date. Butterchurn presets that were
+converted to `.milk` files can be opened too, but most of them are drawn only in part.
 
-The original projectM README follows.
+Version 4.8.11, a fork of libprojectM 4.1.8, changed in December 2026. Many presets that stay black in projectM 4.1.8 draw
+here like they do in MilkDrop.
+
+| File | Content |
+|---|---|
+| [readme.txt](readme.txt) | Why the fork exists, all differences, tests and known limits |
+| [compatibility.md](compatibility.md) | File types and syntax: MilkDrop 3.37, 3.40, BeatDrop, projectM and this fork |
+| [changelog.md](changelog.md) | The single changes |
+
+## Focus on Windows
+
+projectM is dedicated to being cross-platform: it runs on Windows, macOS, Linux, Android and the web. ProjectM-PC26
+concentrates on reliable performance on Windows computers. MilkDrop is a Windows program, and many of its behaviors come
+from Windows and Direct3D 9. They were not designed with porting to Mac and Linux in mind.
+
+The code for the other systems is still included, but the fork is built and tested on Windows only. For other systems, the
+original [projectM](https://github.com/projectM-visualizer/projectm) is the better choice. On Windows, build with
+`build-windows.ps1`.
+
+## Testing
+
+- **MilkDrop 3.40:** all 464 unlocked `.milk` and `.milk2` presets and all 9 unlocked `.milk3` presets that come with it draw.
+  Shaders were compared using its own definition file, a selection of pictures side by side with the same music, and the
+  spectrum with test tones.
+- **Community presets:** 160,508 files, many of them variations of each other, were loaded and drawn with music, without a
+  crash, an endless loop or an OpenGL error. 870 had a shader error. 487 of those were faults of this library and are
+  fixed. The other 383 are refused by Microsoft's shader compiler, too.
+- Only a small part of the presets was compared with MilkDrop by picture. About 2,900 stay nearly black, and not all of
+  them were examined. See "How it was checked" and "Known limits" in [readme.txt](readme.txt).
+
+## Original projectM README
+
+The original README follows. Its downloads, links and build badges belong to projectM, not to this fork.
 
 ---
 
