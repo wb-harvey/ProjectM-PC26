@@ -46,9 +46,9 @@ State: 2026-12-26, ProjectM-PC26 4.8.11 with the shader fixes made that day.
 | Syntax | Where | MilkDrop 3.37 | MilkDrop 3.40 | BeatDrop | projectM 4.1.8 | PC26 |
 |---|---|:-:|:-:|:-:|:-:|:-:|
 | `time`, `frame`, `fps` | everywhere | ✔ | ✔ | ✔ | ✔ | ✔ |
-| `sysTime`, `sysTimeHour`, `sysTimeMinute`, `sysTimeSecond`, `sysTimeTotalSeconds` | shader | ✘ | ✘ | ✔ | ✘ | ✔ new |
-| `sysDate`, `sysDateYear`, `sysDateMonth`, `sysDateDay`, `sysDateWeekday` | shader | ✘ | ✘ | ✔ | ✘ | ✔ new |
-| `year`, `month`, `day`, `weekday`, `hour`, `minute`, `second`, `milliseconds`, `totalseconds` | per-frame equations | ✘ ° | ✘ ° | ✔ ° | ✘ reads 0 | ✔ new, unless the preset sets the name itself |
+| `sysTime`, `sysTimeHour`, `sysTimeMinute`, `sysTimeSecond`, `sysTimeTotalSeconds` | shader | ✘ | ✘ | ✔ | ✘ | ✔ |
+| `sysDate`, `sysDateYear`, `sysDateMonth`, `sysDateDay`, `sysDateWeekday` | shader | ✘ | ✘ | ✔ | ✘ | ✔ |
+| `year`, `month`, `day`, `weekday`, `hour`, `minute`, `second`, `milliseconds`, `totalseconds` | per-frame equations | ✘ ° | ✘ ° | ✔ ° | ✘ reads 0 | ✔ unless the preset sets the name itself |
 | `iDate` (Shadertoy) | `mainImage` shader | ✘ ° | ✔ ° | ✘ ° | ✘ | ✔ |
 
 In stock projectM, a clock name in a shader is an error, and a simple standard shader is used instead. In equations it is just a new variable with the value 0.
@@ -113,17 +113,15 @@ ret = beat_pulse * band1;     // works in 3.40 and PC26 only
 |---|:-:|:-:|:-:|:-:|:-:|
 | `tex2D`, `tex2Dlod`, `tex2Dbias`, `tex3D`, `GetBlur1`-`3`, `sampler_rand00` | ✔ | ✔ | ✔ | ✔ | ✔ |
 | `for`, `while`, `break`, `[loop]`, `static` | ✔ | ✔ | ✔ | ✔ | ✔ |
-| `tex2D(s, uv, ddx(uv), ddy(uv))` | ✔ | ✔ | ✔ | ✘ | ✔ new |
-| `trunc`, `radians`, `degrees` | ✔ | ✔ | ✔ | ✘ | ✔ new |
-| `float2 sincos = ...` (variable named like a function) | ✔ | ✔ | ✔ | ✘ | ✔ new |
-| `Ray r = GetRay(uv);` (structure from a function) | ✔ | ✔ | ✔ | ✘ | ✔ new |
+| `tex2D(s, uv, ddx(uv), ddy(uv))` | ✔ | ✔ | ✔ | ✘ | ✔ |
+| `trunc`, `radians`, `degrees` | ✔ | ✔ | ✔ | ✘ | ✔ |
+| `float2 sincos = ...` (variable named like a function) | ✔ | ✔ | ✔ | ✘ | ✔ |
+| `Ray r = GetRay(uv);` (structure from a function) | ✔ | ✔ | ✔ | ✘ | ✔ |
 | `tex1D`, `sampler1D` | ✔ | ✔ | ✔ | ✘ | **✘** |
 | `texture2D()` instead of `tex2D()` | ✘ | ✘ | ✔ | ✘ | ✘ |
 | `a & b`, `a \| b` on whole numbers | ✘ | ✘ | ✘ | ✔ | ✔ |
 | `vec2`, `mod()` inside of `shader_body` | ✘ | ✘ | ✘ | ✘ | ✘ |
 | `vec2`, `mod()` inside of `mainImage` | ✘ ° | ✔ ° | ✘ ° | ✘ | ✔ |
-
-"new" = added with the fixes of 2026-12-26.
 
 ## Equations
 
