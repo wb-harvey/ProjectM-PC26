@@ -15,6 +15,11 @@ here like they do in MilkDrop.
 | [compatibility.md](compatibility.md) | File types and syntax: MilkDrop 3.37, 3.40, BeatDrop, projectM and this fork |
 | [changelog.md](changelog.md) | The single changes |
 
+## Used by
+
+- **[VLPlay](https://williamharvey.com/vlplay)**, the Visuals & Lyrics Media Player: a free media player for Windows 11 with
+  synchronized lyrics. It uses ProjectM-PC26 to generate its visuals.
+
 ## Focus on Windows
 
 projectM is dedicated to being cross-platform: it runs on Windows, macOS, Linux, Android and the web. ProjectM-PC26
