@@ -8,7 +8,7 @@
 #include "MilkdropShader.hpp"
 
 #include <Renderer/Framebuffer.hpp>
-#include <Renderer/RenderItem.hpp>
+#include <Renderer/Mesh.hpp>
 
 #include <array>
 #include <memory>
@@ -25,7 +25,7 @@ class PresetState;
  * Each buffer keeps its last image in floating-point precision. It can read this image, those already drawn in this
  * frame, and the last image of the buffers after it. The warp and composite shaders read the images of this frame.
  */
-class BufferPasses : public Renderer::RenderItem
+class BufferPasses
 {
 public:
     BufferPasses();
@@ -58,9 +58,6 @@ public:
      */
     static auto ScaledSize(int viewportSize, float scale, int maximum) -> int;
 
-protected:
-    void InitVertexAttrib() override;
-
 private:
     struct Buffer {
         std::unique_ptr<MilkdropShader> shader;             //!< The shader, empty if this buffer isn't used.
@@ -79,6 +76,7 @@ private:
     static void UpdateValues(PresetState& presetState);
 
     std::array<Buffer, BufferCount> m_buffers; //!< The buffers A to D.
+    Renderer::Mesh m_mesh;                     //!< A rectangle covering the whole image.
 };
 
 } // namespace MilkdropPreset

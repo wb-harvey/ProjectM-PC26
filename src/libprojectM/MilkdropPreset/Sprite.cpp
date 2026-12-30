@@ -8,9 +8,7 @@
 #include <Renderer/TextureManager.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <cstddef>
 #include <stdexcept>
 #include <string>
 
@@ -18,20 +16,10 @@ namespace libprojectM {
 namespace MilkdropPreset {
 
 Sprite::Sprite()
-    : RenderItem()
+    : m_mesh(Renderer::VertexBufferUsage::StreamDraw, false, true)
 {
-    RenderItem::Init();
-}
-
-void Sprite::InitVertexAttrib()
-{
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(2);
-
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, x)));
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, u)));
-
-    glBufferData(GL_ARRAY_BUFFER, sizeof(TexturedPoint) * 4, nullptr, GL_STREAM_DRAW);
+    m_mesh.SetRenderPrimitiveType(Renderer::Mesh::PrimitiveType::TriangleStrip);
+    m_mesh.SetVertexCount(4);
 }
 
 void Sprite::Initialize(const PresetFileParser& parsedFile)
@@ -116,15 +104,13 @@ void Sprite::Draw(const PresetState& presetState)
     float const width = 1.0f + m_sizeX;
     float const height = 1.0f + m_sizeY;
 
-    std::array<TexturedPoint, 4> points{};
-    points[0].x = points[2].x = -width;
-    points[1].x = points[3].x = width;
-    points[0].y = points[1].y = -height;
-    points[2].y = points[3].y = height;
-    points[0].u = points[2].u = 0.5f - 0.5f * m_repeatX;
-    points[1].u = points[3].u = 0.5f + 0.5f * m_repeatX;
-    points[0].v = points[1].v = 0.5f - 0.5f * m_repeatY;
-    points[2].v = points[3].v = 0.5f + 0.5f * m_repeatY;
+    m_mesh.Vertices().Set({{-width, -height}, {width, -height}, {-width, height}, {width, height}});
+
+    float const left = 0.5f - 0.5f * m_repeatX;
+    float const right = 0.5f + 0.5f * m_repeatX;
+    float const top = 0.5f - 0.5f * m_repeatY;
+    float const bottom = 0.5f + 0.5f * m_repeatY;
+    m_mesh.UVs().Set({{left, top}, {right, top}, {left, bottom}, {right, bottom}});
 
     float const imageAspect = static_cast<float>(m_texture->Height()) / static_cast<float>(m_texture->Width());
     float const screenAspect = static_cast<float>(presetState.renderContext.viewportSizeX) / static_cast<float>(presetState.renderContext.viewportSizeY);
@@ -141,24 +127,27 @@ void Sprite::Draw(const PresetState& presetState)
     float const cosine = std::cos(angle);
     float const sine = std::sin(angle);
 
-    for (auto& point : points)
+    for (auto& point : m_mesh.Vertices().Get())
     {
+        float pointX = point.X();
+        float pointY = point.Y();
+
         // Keep the proportions of the image.
         if (imageAspect < 1.0f)
         {
-            point.y *= imageAspect;
+            pointY *= imageAspect;
         }
         else
         {
-            point.x /= imageAspect;
+            pointX /= imageAspect;
         }
 
-        float const x = point.x * cosine - point.y * sine + m_x;
-        float const y = point.x * sine + point.y * cosine + m_y;
+        float const x = pointX * cosine - pointY * sine + m_x;
+        float const y = pointX * sine + pointY * cosine + m_y;
 
         // The size is relative to the longer side of the screen.
-        point.x = screenAspect > 1.0f ? x : x / screenAspect;
-        point.y = screenAspect > 1.0f ? y * screenAspect : y;
+        point = {screenAspect > 1.0f ? x : x / screenAspect,
+                 screenAspect > 1.0f ? y * screenAspect : y};
     }
 
     glEnable(GL_BLEND);
@@ -212,12 +201,9 @@ void Sprite::Draw(const PresetState& presetState)
     m_texture->Bind(0);
     Renderer::Sampler::Unbind(0);
 
-    glBindVertexArray(m_vaoID);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(TexturedPoint) * points.size(), points.data());
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, static_cast<GLsizei>(points.size()));
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    m_mesh.Update();
+    m_mesh.Draw();
+    Renderer::Mesh::Unbind();
 
     m_texture->Unbind(0);
     glDisable(GL_BLEND);

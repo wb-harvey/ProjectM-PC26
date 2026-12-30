@@ -1,6 +1,6 @@
 # Changelog
 
-Changes in ProjectM-PC26 compared with libprojectM 4.1.8. For the reasons behind the fork, see
+Changes in ProjectM-PC26 compared with libprojectM 4.1.8, where the fork started. For the reasons behind the fork, see
 [readme.txt](readme.txt).
 
 The fork has its own version numbers since 4.8.11. The number stays in the 4.x range, because the
@@ -9,6 +9,22 @@ programming interface is that of libprojectM 4 and the library file is named `pr
 ## After 4.8.11
 
 Closes the gap to MilkDrop 3.37, and follows the changes of MilkDrop 3.40. The version number is still 4.8.11.
+
+### Updated to the current projectM
+
+Includes all changes of the original projectM's development version up to 2026-12-22 (`666e06826`, the future 4.2). The
+fork's own changes were carried over to it. Pictures of more than 900 presets were compared before and after.
+
+- New functions, all optional: drawing into a framebuffer of the application, drawing a texture into the picture, user
+  sprites, touch waveforms, an own clock, a clean start of each preset, messages through a log callback, and loading
+  textures and playlist items through the application. No function was removed.
+- Shaders used by all presets are compiled once and shared.
+- `bass`, `mid` and `treb` are calculated from both channels. Before, only the left one was used, as in MilkDrop.
+- Images with transparent parts keep their colors, as in MilkDrop. Before, the colors were multiplied by the transparency.
+- The playlist library removes presets which can't be loaded from the playlist. It tries up to 500 others.
+- GLEW and SOIL2 are not used anymore. `glew32.dll` doesn't need to go with the library.
+- A missing texture is always black. Its color was undefined before.
+- The equation library stays at the state of projectM 4.1.8, which is newer than the one of the development version.
 
 ### Fixed: crashes and freezes
 

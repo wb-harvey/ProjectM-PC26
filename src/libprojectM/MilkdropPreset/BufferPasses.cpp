@@ -3,40 +3,27 @@
 #include "PerFrameContext.hpp"
 #include "PresetState.hpp"
 
+#include <Logging.hpp>
+#include <Renderer/BlendMode.hpp>
+
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
-
-#ifdef MILKDROP_PRESET_DEBUG
-#include <iostream>
-#endif
+#include <string>
+#include <vector>
 
 namespace libprojectM {
 namespace MilkdropPreset {
 
 BufferPasses::BufferPasses()
-{
-    RenderItem::Init();
-}
-
-void BufferPasses::InitVertexAttrib()
+    : m_mesh(Renderer::VertexBufferUsage::StaticDraw, true, true)
 {
     // The first line of the texture is the top of the image, as in the "main" texture read by the shaders.
-    static constexpr TexturedPoint points[]{
-        {-1.0f, -1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f},
-        {1.0f, -1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f},
-        {-1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f},
-        {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f}};
-
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-    glEnableVertexAttribArray(2);
-
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, x))); // Position
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, r))); // Color
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, u))); // Texture coordinate
-
-    glBufferData(GL_ARRAY_BUFFER, sizeof(points), points, GL_STATIC_DRAW);
+    m_mesh.SetRenderPrimitiveType(Renderer::Mesh::PrimitiveType::TriangleStrip);
+    m_mesh.Vertices().Set({{-1.0f, -1.0f}, {1.0f, -1.0f}, {-1.0f, 1.0f}, {1.0f, 1.0f}});
+    m_mesh.Colors().Set(std::vector<Renderer::Color>(4, Renderer::Color(1.0f, 1.0f, 1.0f, 1.0f)));
+    m_mesh.UVs().Set({{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}});
+    m_mesh.Update();
+    Renderer::Mesh::Unbind();
 }
 
 void BufferPasses::LoadShaders(PresetState& presetState)
@@ -57,11 +44,7 @@ void BufferPasses::LoadShaders(PresetState& presetState)
         }
         catch (Renderer::ShaderException& ex)
         {
-#ifdef MILKDROP_PRESET_DEBUG
-            std::cerr << "[Buffer Shader] Error loading shader code of buffer " << static_cast<char>('A' + index) << ":" << ex.message() << std::endl;
-#else
-            (void) ex; // silence unused parameter warning
-#endif
+            LOG_WARN("[BufferPasses] Error loading shader code of buffer " + std::string(1, static_cast<char>('A' + index)) + ": " + ex.message());
             buffer.shader.reset();
         }
 
@@ -91,17 +74,11 @@ void BufferPasses::CompileShaders(PresetState& presetState)
         try
         {
             buffer.shader->LoadTexturesAndCompile(presetState);
-#ifdef MILKDROP_PRESET_DEBUG
-            std::cerr << "[Buffer Shader] Successfully compiled shader code of buffer " << static_cast<char>('A' + index) << "." << std::endl;
-#endif
+            LOG_DEBUG("[BufferPasses] Successfully compiled shader code of buffer " + std::string(1, static_cast<char>('A' + index)) + ".");
         }
         catch (Renderer::ShaderException& ex)
         {
-#ifdef MILKDROP_PRESET_DEBUG
-            std::cerr << "[Buffer Shader] Error compiling shader code of buffer " << static_cast<char>('A' + index) << ":" << ex.message() << std::endl;
-#else
-            (void) ex; // silence unused parameter warning
-#endif
+            LOG_WARN("[BufferPasses] Error compiling shader code of buffer " + std::string(1, static_cast<char>('A' + index)) + ": " + ex.message());
             // The other shaders can still read the black image.
             buffer.shader.reset();
         }
@@ -130,14 +107,12 @@ void BufferPasses::Draw(PresetState& presetState, const PerFrameContext& perFram
 
         buffer.framebuffer->Bind(image);
         glViewport(0, 0, texture->Width(), texture->Height());
-        glDisable(GL_BLEND);
+        Renderer::BlendMode::SetBlendActive(false);
 
         buffer.shader->LoadVariables(presetState, perFrameContext);
         buffer.shader->SetImageSize(texture->Width(), texture->Height());
 
-        glBindVertexArray(m_vaoID);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        glBindVertexArray(0);
+        m_mesh.Draw();
         buffer.shader->UnbindSamplers();
 
         if (presetState.buffers.at(index).mipmap)

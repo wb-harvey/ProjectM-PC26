@@ -9,6 +9,7 @@
 
 #include "AudioVariables.hpp"
 #include "BlurTexture.hpp"
+#include "EquationCode.hpp"
 #include "SpectrumTexture.hpp"
 #include "SystemClock.hpp"
 #include "WaveTexture.hpp"
@@ -50,6 +51,12 @@ public:
      * @param parsedFile The file parser with the preset data.
      */
     void Initialize(PresetFileParser& parsedFile);
+
+    /**
+     * @brief Loads or compiles the generic shaders.
+     * Call after setting renderContext.
+     */
+    void LoadShaders();
 
     BlendableFloat gammaAdj{2.0f};
     BlendableFloat videoEchoZoom{2.0f};
@@ -144,16 +151,16 @@ public:
     libprojectM::Audio::FrameAudioData audioData; //!< Holds audio/spectrum data and values for beat detection.
     Renderer::RenderContext renderContext;        //!< Current renderer state data like viewport size and generic shaders.
 
-    std::string perFrameInitCode; //!< Preset init code, run once on load.
-    std::string perFrameCode;     //!< Preset per-frame code, run once at the start of each frame.
-    std::string perPixelCode;     //!< Preset per-pixel/per-vertex code, run once per warp mesh vertex.
+    EquationCode perFrameInitCode; //!< Preset init code, run once on load.
+    EquationCode perFrameCode;    //!< Preset per-frame code, run once at the start of each frame.
+    EquationCode perPixelCode;    //!< Preset per-pixel/per-vertex code, run once per warp mesh vertex.
 
-    std::array<std::string, CustomWaveformCount> customWaveInitCode;     //!< Custom wave init code, run once on load.
-    std::array<std::string, CustomWaveformCount> customWavePerFrameCode; //!< Custom wave per-frame code, run once after the per-frame code.
-    std::array<std::string, CustomWaveformCount> customWavePerPointCode; //!< Custom wave per-point code, run once per waveform vertex.
+    std::array<EquationCode, CustomWaveformCount> customWaveInitCode;    //!< Custom wave init code, run once on load.
+    std::array<EquationCode, CustomWaveformCount> customWavePerFrameCode; //!< Custom wave per-frame code, run once after the per-frame code.
+    std::array<EquationCode, CustomWaveformCount> customWavePerPointCode; //!< Custom wave per-point code, run once per waveform vertex.
 
-    std::array<std::string, CustomShapeCount> customShapeInitCode;     //!< Custom shape init code, run once on load.
-    std::array<std::string, CustomShapeCount> customShapePerFrameCode; //!< Custom shape per-frame code, run once per shape instance.
+    std::array<EquationCode, CustomShapeCount> customShapeInitCode;    //!< Custom shape init code, run once on load.
+    std::array<EquationCode, CustomShapeCount> customShapePerFrameCode; //!< Custom shape per-frame code, run once per shape instance.
 
     AudioVariables::Names ownAudioNames; //!< Names of the audio variables which the preset uses for its own values.
 
@@ -190,8 +197,8 @@ public:
 
     SystemClock clock; //!< Local date and time of the current frame.
 
-    Renderer::Shader untexturedShader; //!< Shader used to draw untextured primitives, e.g. waveforms.
-    Renderer::Shader texturedShader;   //!< Shader used to draw textured primitives, e.g. textured shapes and the warp mesh.
+    std::weak_ptr<Renderer::Shader> untexturedShader; //!< Shader used to draw untextured primitives, e.g. waveforms.
+    std::weak_ptr<Renderer::Shader> texturedShader;   //!< Shader used to draw textured primitives, e.g. textured shapes and the warp mesh.
 
     std::weak_ptr<Renderer::Texture> mainTexture; //!< A weak reference to the main texture in the preset framebuffer.
     BlurTexture blurTexture;                      //!< The blur textures used in this preset. Contents depend on the shader code using GetBlurX().

@@ -14,7 +14,7 @@ void SpectrumTexture::Require()
         return;
     }
 
-    m_texture = std::make_shared<Renderer::Texture>("fft", static_cast<int>(m_values.size()), 2,
+    m_texture = std::make_shared<Renderer::Texture>("fft", GL_TEXTURE_2D, static_cast<int>(m_values.size()), 2, 0,
                                                     GL_R16F, GL_RED, GL_FLOAT, false);
     m_sampler = std::make_shared<Renderer::Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR);
 

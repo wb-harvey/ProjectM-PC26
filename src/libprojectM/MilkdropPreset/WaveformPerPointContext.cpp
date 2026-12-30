@@ -1,13 +1,11 @@
 #include "WaveformPerPointContext.hpp"
 
-#include "EquationCode.hpp"
+#include "EquationCompiler.hpp"
 
 #include "CustomWaveform.hpp"
 #include "PerFrameContext.hpp"
 
-#ifdef MILKDROP_PRESET_DEBUG
-#include <iostream>
-#endif
+#include <Logging.hpp>
 
 #define REG_VAR(var) \
     var = projectm_eval_context_register_variable(perPointCodeContext, #var);
@@ -89,27 +87,37 @@ void WaveformPerPointContext::LoadReadOnlyStateVariables(const PresetState& stat
     audioVariables.Load(state.audioData.extra, state.ownAudioNames);
 }
 
-void WaveformPerPointContext::CompilePerPointCode(const std::string& perPointCode,
+void WaveformPerPointContext::CompilePerPointCode(const EquationCode& perPointCode,
                                                   const CustomWaveform& waveform)
 {
-    if (perPointCode.empty())
+    if (perPointCode.Empty())
     {
         return;
     }
 
-    perPointCodeHandle = EquationCode::Compile(perPointCodeContext, perPointCode.c_str());
+    perPointCodeHandle = EquationCompiler::Compile(perPointCodeContext, perPointCode.Code().c_str());
     if (perPointCodeHandle == nullptr)
     {
-#ifdef MILKDROP_PRESET_DEBUG
+        std::string error;
         int line;
         int col;
         auto* errmsg = projectm_eval_get_error(perPointCodeContext, &line, &col);
         if (errmsg)
         {
-            std::cerr << "[Preset] Could not compile custom wave " << waveform.m_index << " per-point code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
+            error = "[WaveformPerPointContext] Could not compile custom wave ";
+            error += std::to_string(waveform.m_index);
+            error += " per-point code: ";
+            error += errmsg;
+            error += perPointCode.FormatPresetLocation(line, col);
         }
-#endif
-        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        else
+        {
+            error = "[WaveformPerPointContext] Could not compile custom wave " + std::to_string(waveform.m_index) + " per-point code.";
+        }
+        LOG_DEBUG("[WaveformPerPointContext] Failed custom wave " + std::to_string(waveform.m_index) + " per-point code:\n" + perPointCode.Code());
+        // Like Milkdrop, only this code block is disabled, the preset is still used.
+        LOG_WARN(error);
+        return;
     }
 }
 

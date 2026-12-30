@@ -99,7 +99,7 @@ void PlaylistCWrapper::OnPresetSwitchRequested(bool isHardCut, void* userData)
 
     try
     {
-        playlist->PlayPresetIndex(playlist->NextPresetIndex(), isHardCut, true);
+        playlist->PlayPresetIndex(playlist->NextPresetIndex(), isHardCut);
     }
     catch (std::exception&)
     {
@@ -117,73 +117,44 @@ void PlaylistCWrapper::OnPresetSwitchFailed(const char* presetFilename, const ch
     auto* playlist = reinterpret_cast<PlaylistCWrapper*>(userData);
     try
     {
-        playlist->m_failureCount++;
-        playlist->m_failedFilename = presetFilename != nullptr ? presetFilename : "";
-        playlist->m_failureMessage = message != nullptr ? message : "";
+        playlist->m_lastPresetSwitchFailed = true;
+        playlist->m_lastFailedPresetFileName = presetFilename != nullptr ? presetFilename : "";
+        playlist->m_lastFailedPresetError = message != nullptr ? message : "";
 
-        // Loading a preset below can call this function again. The loop already running tries the next one then.
-        if (!playlist->m_retrying)
+        if (playlist->GetLastNavigationDirection() != NavigationDirection::Last)
         {
-            playlist->RetryPresetSwitch();
+            // Don't let the user go back to a broken preset.
+            playlist->RemoveLastHistoryEntry();
+        }
+
+        // While the playlist loads a preset, PlayPresetIndex() tries the next one.
+        if (!playlist->m_loading)
+        {
+            playlist->SkipFailedPreset();
         }
     }
     catch (std::exception&)
     {
-        playlist->m_retrying = false;
     }
 }
 
 
-void PlaylistCWrapper::RetryPresetSwitch()
+void PlaylistCWrapper::SkipFailedPreset()
 {
-    uint32_t handledFailures{};
-    do
+    // An application which loads the presets itself also has to handle failures.
+    if (m_projectMInstance != nullptr && m_presetLoadEventCallback == nullptr && m_presetSwitchRetryCount > 0 && !Empty())
     {
-        handledFailures = m_failureCount;
-        auto const lastDirection = GetLastNavigationDirection();
+        PlayPresetIndex(GetLastNavigationDirection() == NavigationDirection::Previous ? PreviousPresetIndex() : NextPresetIndex(), m_hardCutRequested);
+        return;
+    }
 
-        if (lastDirection != NavigationDirection::Last)
-        {
-            // Don't let the user go back to a broken preset.
-            RemoveLastHistoryEntry();
-        }
-
-        // Preset switch may fail due to broken presets, retry a few times before giving up.
-        if (m_presetSwitchFailedCount >= m_presetSwitchRetryCount || Empty())
-        {
-            m_retrying = false;
-            if (m_presetSwitchFailedEventCallback != nullptr)
-            {
-                // The application can call any function of the playlist now, or destroy it.
-                auto const filename = m_failedFilename;
-                auto const message = m_failureMessage;
-                m_presetSwitchFailedEventCallback(filename.c_str(), message.c_str(), m_presetSwitchFailedEventUserData);
-            }
-            return;
-        }
-
-        m_presetSwitchFailedCount++;
-
-        uint32_t playlistIndex{};
-        switch (lastDirection)
-        {
-            case NavigationDirection::Previous:
-                playlistIndex = PreviousPresetIndex();
-                break;
-
-            case NavigationDirection::Next:
-                playlistIndex = NextPresetIndex();
-                break;
-
-            case NavigationDirection::Last:
-                playlistIndex = LastPresetIndex();
-                break;
-        }
-
-        m_retrying = true;
-        PlayPresetIndex(playlistIndex, m_hardCutRequested, false);
-        m_retrying = false;
-    } while (m_failureCount != handledFailures);
+    if (m_presetSwitchFailedEventCallback != nullptr)
+    {
+        // The application can call any function of the playlist now, or destroy it.
+        auto const filename = m_lastFailedPresetFileName;
+        auto const message = m_lastFailedPresetError;
+        m_presetSwitchFailedEventCallback(filename.c_str(), message.c_str(), m_presetSwitchFailedEventUserData);
+    }
 }
 
 
@@ -213,30 +184,94 @@ void PlaylistCWrapper::SetPresetSwitchFailedCallback(projectm_playlist_preset_sw
 }
 
 
-void PlaylistCWrapper::PlayPresetIndex(uint32_t index, bool hardCut, bool resetFailureCount)
+void PlaylistCWrapper::SetPresetLoadCallback(projectm_playlist_preset_load_event callback, void* userData)
 {
-    if (resetFailureCount)
-    {
-        m_presetSwitchFailedCount = 0;
-    }
+    m_presetLoadEventCallback = callback;
+    m_presetLoadEventUserData = userData;
+}
 
+
+void PlaylistCWrapper::PlayPresetIndex(uint32_t index, bool hardCut)
+{
     m_hardCutRequested = hardCut;
 
     const auto& playlistItems = Items();
 
-    if (playlistItems.size() <= index || m_projectMInstance == nullptr)
+    uint32_t failedCount = 0;
+    while (true)
     {
-        return;
-    }
+        if (playlistItems.size() <= index)
+        {
+            return;
+        }
 
-    auto const previousFailures = m_failureCount;
-    projectm_load_preset_file(m_projectMInstance,
-                              playlistItems.at(index).Filename().c_str(), !hardCut);
+        // A copy, as the application can change the playlist in the callback.
+        auto const filename = playlistItems.at(index).Filename();
 
-    // If loading fails, another preset has been loaded already, or will be.
-    if (m_failureCount != previousFailures)
-    {
-        return;
+        // If a preset load callback is set, give the application a chance to handle loading
+        if (m_presetLoadEventCallback != nullptr)
+        {
+            if (m_presetLoadEventCallback(index, filename.c_str(), hardCut, m_presetLoadEventUserData))
+            {
+                // Application handled the load - return without further action.
+                // The app is responsible for calling projectm_load_preset_file/data,
+                // handling errors, and firing the switched event when ready.
+                return;
+            }
+        }
+
+        if (m_projectMInstance == nullptr)
+        {
+            return;
+        }
+
+        // Default behavior: load from filesystem
+        m_lastPresetSwitchFailed = false;
+        m_loading = true;
+        projectm_load_preset_file(m_projectMInstance, filename.c_str(), !hardCut);
+        m_loading = false;
+
+        if (!m_lastPresetSwitchFailed)
+        {
+            break;
+        }
+
+        failedCount++;
+
+        if (failedCount >= m_presetSwitchRetryCount)
+        {
+            if (m_presetSwitchFailedEventCallback != nullptr)
+            {
+                // The application can call any function of the playlist now, or destroy it.
+                auto const failedFilename = m_lastFailedPresetFileName;
+                auto const message = m_lastFailedPresetError;
+                m_presetSwitchFailedEventCallback(failedFilename.c_str(), message.c_str(), m_presetSwitchFailedEventUserData);
+            }
+
+            return;
+        }
+
+        // Remove failed preset from playlist
+        RemoveItem(index);
+
+        if (playlistItems.empty())
+        {
+            return;
+        }
+
+        // Set next index to proper value depending on navigation
+        switch (GetLastNavigationDirection())
+        {
+            case NavigationDirection::Last:
+                index = LastPresetIndex();
+                break;
+            case NavigationDirection::Next:
+                index = NextPresetIndex();
+                break;
+            case NavigationDirection::Previous:
+                index = PreviousPresetIndex();
+                break;
+        }
     }
 
     if (m_presetSwitchedEventCallback != nullptr)
@@ -246,13 +281,13 @@ void PlaylistCWrapper::PlayPresetIndex(uint32_t index, bool hardCut, bool resetF
 }
 
 
-void PlaylistCWrapper::SetLastNavigationDirection(PlaylistCWrapper::NavigationDirection direction)
+void PlaylistCWrapper::SetLastNavigationDirection(NavigationDirection direction)
 {
     m_lastNavigationDirection = direction;
 }
 
 
-auto PlaylistCWrapper::GetLastNavigationDirection() const -> PlaylistCWrapper::NavigationDirection
+auto PlaylistCWrapper::GetLastNavigationDirection() const -> NavigationDirection
 {
     return m_lastNavigationDirection;
 }
@@ -324,6 +359,15 @@ void projectm_playlist_set_preset_switch_failed_event_callback(projectm_playlist
 }
 
 
+void projectm_playlist_set_preset_load_event_callback(projectm_playlist_handle instance,
+                                                      projectm_playlist_preset_load_event callback,
+                                                      void* user_data)
+{
+    auto* playlist = playlist_handle_to_instance(instance);
+    playlist->SetPresetLoadCallback(callback, user_data);
+}
+
+
 void projectm_playlist_connect(projectm_playlist_handle instance, projectm_handle projectm_instance)
 {
     auto* playlist = playlist_handle_to_instance(instance);
@@ -353,7 +397,7 @@ auto projectm_playlist_items(projectm_playlist_handle instance, uint32_t start, 
 
     if (start >= items.size())
     {
-        auto* array = new char* [1] {};
+        auto* array = new char*[1]{};
         return array;
     }
 
@@ -604,7 +648,7 @@ auto projectm_playlist_set_position(projectm_playlist_handle instance, uint32_t 
     try
     {
         auto newIndex = playlist->SetPresetIndex(new_position);
-        playlist->PlayPresetIndex(newIndex, hard_cut, true);
+        playlist->PlayPresetIndex(newIndex, hard_cut);
         return playlist->PresetIndex();
     }
     catch (libprojectM::Playlist::PlaylistEmptyException&)
@@ -621,7 +665,7 @@ uint32_t projectm_playlist_play_next(projectm_playlist_handle instance, bool har
     try
     {
         auto newIndex = playlist->NextPresetIndex();
-        playlist->PlayPresetIndex(newIndex, hard_cut, true);
+        playlist->PlayPresetIndex(newIndex, hard_cut);
         return playlist->PresetIndex();
     }
     catch (libprojectM::Playlist::PlaylistEmptyException&)
@@ -638,7 +682,7 @@ uint32_t projectm_playlist_play_previous(projectm_playlist_handle instance, bool
     try
     {
         auto newIndex = playlist->PreviousPresetIndex();
-        playlist->PlayPresetIndex(newIndex, hard_cut, true);
+        playlist->PlayPresetIndex(newIndex, hard_cut);
         return playlist->PresetIndex();
     }
     catch (libprojectM::Playlist::PlaylistEmptyException&)
@@ -656,7 +700,7 @@ uint32_t projectm_playlist_play_last(projectm_playlist_handle instance, bool har
     try
     {
         auto newIndex = playlist->LastPresetIndex();
-        playlist->PlayPresetIndex(newIndex, hard_cut, true);
+        playlist->PlayPresetIndex(newIndex, hard_cut);
         return playlist->PresetIndex();
     }
     catch (libprojectM::Playlist::PlaylistEmptyException&)

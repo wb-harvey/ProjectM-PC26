@@ -1,13 +1,11 @@
 #include "WaveformPerFrameContext.hpp"
 
-#include "EquationCode.hpp"
+#include "EquationCompiler.hpp"
 
 #include "CustomWaveform.hpp"
 #include "PerFrameContext.hpp"
 
-#ifdef MILKDROP_PRESET_DEBUG
-#include <iostream>
-#endif
+#include <Logging.hpp>
 
 #define REG_VAR(var) \
     var = projectm_eval_context_register_variable(perFrameCodeContext, #var);
@@ -102,27 +100,40 @@ void WaveformPerFrameContext::LoadStateVariables(PresetState& state, const PerFr
     *thickness = static_cast<double>(waveform.m_thickness);
 }
 
-void WaveformPerFrameContext::EvaluateInitCode(const std::string& perFrameInitCode,
+void WaveformPerFrameContext::EvaluateInitCode(const EquationCode& perFrameInitCode,
                                                CustomWaveform& waveform)
 {
-    if (perFrameInitCode.empty())
+    if (perFrameInitCode.Empty())
     {
         return;
     }
 
-    auto* initCode = EquationCode::Compile(perFrameCodeContext, perFrameInitCode.c_str());
+    auto* initCode = EquationCompiler::Compile(perFrameCodeContext, perFrameInitCode.Code().c_str());
     if (initCode == nullptr)
     {
-#ifdef MILKDROP_PRESET_DEBUG
+        std::string error;
         int line;
         int col;
         auto* errmsg = projectm_eval_get_error(perFrameCodeContext, &line, &col);
         if (errmsg)
         {
-            std::cerr << "[Preset] Could not compile custom wave " << waveform.m_index << " per-frame INIT code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
+            error = "[WaveformPerFrameContext] Could not compile custom wave ";
+            error += std::to_string(waveform.m_index);
+            error += " per-frame INIT code: ";
+            error += errmsg;
+            error += perFrameInitCode.FormatPresetLocation(line, col);
         }
-#endif
-        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        else
+        {
+            error = "[WaveformPerFrameContext] Could not compile custom wave " + std::to_string(waveform.m_index) + " per-frame init code.";
+        }
+        LOG_DEBUG("[WaveformPerFrameContext] Failed custom wave per-frame INIT code:\n" + perFrameInitCode.Code());
+        // Like Milkdrop, only this code block is disabled, the preset is still used.
+        LOG_WARN(error);
+        for (auto* tVar : t_vars)
+        {
+            *tVar = 0;
+        }
         return;
     }
 
@@ -130,27 +141,37 @@ void WaveformPerFrameContext::EvaluateInitCode(const std::string& perFrameInitCo
     projectm_eval_code_destroy(initCode);
 }
 
-void WaveformPerFrameContext::CompilePerFrameCode(const std::string& perFrameCode,
+void WaveformPerFrameContext::CompilePerFrameCode(const EquationCode& perFrameCode,
                                                   const CustomWaveform& waveform)
 {
-    if (perFrameCode.empty())
+    if (perFrameCode.Empty())
     {
         return;
     }
 
-    perFrameCodeHandle = EquationCode::Compile(perFrameCodeContext, perFrameCode.c_str());
+    perFrameCodeHandle = EquationCompiler::Compile(perFrameCodeContext, perFrameCode.Code().c_str());
     if (perFrameCodeHandle == nullptr)
     {
-#ifdef MILKDROP_PRESET_DEBUG
-            int line;
+        std::string error;
+        int line;
         int col;
         auto* errmsg = projectm_eval_get_error(perFrameCodeContext, &line, &col);
         if (errmsg)
         {
-            std::cerr << "[Preset] Could not compile custom wave " << waveform.m_index << " per-frame code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
+            error = "[WaveformPerFrameContext] Could not compile custom wave ";
+            error += std::to_string(waveform.m_index);
+            error += " per-frame code: ";
+            error += errmsg;
+            error += perFrameCode.FormatPresetLocation(line, col);
         }
-#endif
-        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        else
+        {
+            error = "[WaveformPerFrameContext] Could not compile custom wave " + std::to_string(waveform.m_index) + " per-frame code.";
+        }
+        LOG_DEBUG("[WaveformPerFrameContext] Failed custom wave per-frame code:\n" + perFrameCode.Code());
+        // Like Milkdrop, only this code block is disabled, the preset is still used.
+        LOG_WARN(error);
+        return;
     }
 }
 

@@ -2,11 +2,16 @@
 #include "Engine.h"
 #include <cctype>
 
-#include <stdio.h>  // vsnprintf
-#include <string.h> // strcmp, strcasecmp
-#include <stdlib.h>	// strtol
+//#include "libprojectM/Logging.hpp"
+
+#include <cstdio>  // vsnprintf
+#include <cstring> // strcmp, strcasecmp
+#include <cstdlib> // strtol
 #include <locale>
+#include <string>
 #include <sstream>
+#include <vector>
+
 
 namespace M4 {
 
@@ -42,8 +47,10 @@ int String_Printf(char * buffer, int size, const char * format, ...) {
 }
 
 int String_FormatFloat(char * buffer, int size, float value) {
+    // The classic locale is a static object, unlike std::locale("C"), which looks the locale up by name and
+    // constructs a new one on every call. That took about 9 us here, for each float literal in a shader.
     std::ostringstream oss;
-    oss.imbue(std::locale("C"));
+    oss.imbue(std::locale::classic());
     oss << value;
 
     return String_Printf(buffer, size, "float(%s)", oss.str().c_str());
@@ -125,14 +132,14 @@ void Log_Error(const char * format, ...) {
 }
 
 void Log_ErrorArgList(const char * format, va_list args) {
-#if 1 // @@ Don't we need to do this?
+    //using libprojectM::Logging;
+
     va_list tmp;
     va_copy(tmp, args);
-    vprintf( format, args );
+    std::vector<char> buffer(static_cast<size_t>(std::vsnprintf(nullptr, 0, format, tmp)) + 1, '\0');
     va_end(tmp);
-#else
-    vprintf( format, args );
-#endif
+    vsnprintf(buffer.data(), buffer.size(), format, args );
+    //LOG_ERROR("[HLSLParser] " + std::string(buffer.data()));
 }
 
 

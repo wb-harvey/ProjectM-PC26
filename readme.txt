@@ -4,7 +4,8 @@ ProjectM-PC26
 Version 4.8.11
 
 ProjectM-PC26 is a changed version (a fork) of libprojectM 4.1.8, the
-open-source library that draws MilkDrop music visualizations with OpenGL.
+open-source library that draws MilkDrop music visualizations with OpenGL. It
+includes the changes of the original projectM up to December 22, 2026.
 
 ProjectM-PC26 plays unlocked MilkDrop 3.37 and 3.40 presets (.milk, .milk2,
 .milk3), without webcam or 3D waves and shapes.
@@ -101,9 +102,10 @@ These additions work in .milk files and in both halves of a .milk2 file:
 WHAT IS THE SAME
 ----------------
 
-- The programming interface. The public headers are those of libprojectM
-  4.1.8, with one function added (projectm_set_mouse_state), and the library is still named projectM-4.dll, so a program that uses
-  4.1.8 can use this library in its place. Only the version number the library
+- The programming interface. The public headers are those of the original
+  projectM, with one function added (projectm_set_mouse_state). All functions of
+  4.1.8 are still there, and the library is still named projectM-4.dll, so a
+  program that uses 4.1.8 can use this library in its place. Only the version number the library
   reports is different: 4.8.11. It is the fork's own number, not a version of
   the original projectM.
 - The preset format. Presets do not need to be converted.
@@ -213,9 +215,8 @@ KNOWN LIMITS
 BUILDING ON WINDOWS
 -------------------
 
-Run build-windows.ps1. The script expects the needed libraries (GLEW and
-others) in a "projectM" folder beside this one; its first lines explain this.
-For any other setup see BUILDING-cmake.md.
+Run build-windows.ps1. It needs Visual Studio 2026. All libraries used are
+included. For any other setup see docs/building.rst.
 
 
 LICENSE AND CREDITS

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "EquationCode.hpp"
+
 #include <map>
 #include <string>
 
@@ -35,15 +37,12 @@ public:
     [[nodiscard]] auto Read(std::istream& presetStream) -> bool;
 
     /**
-     * @brief Returns a block of code, ready for parsing or use in shader compilation.
+     * @brief Returns a block of shader code, with each line terminated by a newline character.
      *
-     * Shaders have a "`" prepended on each line. If a line starts with this character, it's stripped and a newline
-     * character is added at the end of each line.
+     * Shaders have a "`" prepended on each line. If a line starts with this character, it's stripped.
      *
      * The function appends numbers to the prefix, starting with 1, and stops when a key is missing. This is following
      * Milkdrop's behaviour, so any gap in numbers will essentially cut off all code after the gap.
-     *
-     * Comments are kept.
      *
      * @param keyPrefix The key prefix for the code block to be returned.
      * @return The code that was parsed from the given prefix. Empty if no code was found.
@@ -51,14 +50,26 @@ public:
     [[nodiscard]] auto GetCode(const std::string& keyPrefix) const -> std::string;
 
     /**
-     * @brief Returns a block of equation code as a single line without comments, the way Milkdrop compiles it.
+     * @brief Returns a block of expression code (equations), ready for compilation.
      *
-     * Lines are joined without anything between them, as presets may split a name or number across two lines.
+     * Like Milkdrop, comments starting with // or \\\\ are stripped until the end of each line, and the lines are then
+     * joined without any separator. Milkdrop's editor wrapped long lines when saving presets, often in the middle of a
+     * variable name or number, so these lines must not be separated.
+     *
+     * Where a line break doesn't change the meaning, because a line ends or the next one starts with whitespace or a
+     * character like ";", "," or a parenthesis, the lines are kept separate instead. That way, compiler errors in
+     * presets that don't depend on the joining keep their line numbers. The returned object also maps each part of
+     * the code to its preset line and column.
+     *
+     * Some spellings accepted by Milkdrop, but not by projectM's expression parser, are replaced: the variables
+     * mouse.x to mouse.w, dots without any digit, and semicolons before an operator inside parentheses.
+     *
+     * Lines are read the same way as in GetCode().
      *
      * @param keyPrefix The key prefix for the code block to be returned.
      * @return The code that was parsed from the given prefix. Empty if no code was found.
      */
-    [[nodiscard]] auto GetExpressionCode(const std::string& keyPrefix) const -> std::string;
+    [[nodiscard]] auto GetEquationCode(const std::string& keyPrefix) const -> EquationCode;
 
     /**
      * @brief Returns the given key value as an integer.
@@ -128,6 +139,14 @@ protected:
     void ParseLine(const std::string& line);
 
 private:
+    /**
+     * @brief Converts the string to lower-case.
+     * Only letters A-Z are converted to a-z by default.
+     * @param str The original string.
+     * @return The lower-case string.
+     */
+    static auto ToLower(std::string str) -> std::string;
+
     ValueMap m_presetValues; //!< Map with preset keys and their value.
 };
 

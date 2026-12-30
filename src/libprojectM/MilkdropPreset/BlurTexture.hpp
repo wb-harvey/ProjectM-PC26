@@ -4,8 +4,12 @@
  */
 #pragma once
 
+#include <Renderer/ColorFormat.hpp>
 #include <Renderer/Framebuffer.hpp>
+#include <Renderer/Mesh.hpp>
+#include <Renderer/RenderContext.hpp>
 #include <Renderer/Shader.hpp>
+#include <Renderer/TextureAttachment.hpp>
 #include <Renderer/TextureSamplerDescriptor.hpp>
 
 #include <array>
@@ -47,7 +51,13 @@ public:
     /**
      * Destructor.
      */
-    ~BlurTexture();
+    virtual ~BlurTexture() = default;
+
+    /**
+     * @brief Initializes the blur texture.
+     * @param renderContext
+     */
+    void Initialize(const Renderer::RenderContext& renderContext);
 
     /**
      * @brief Sets the minimum required blur level.
@@ -55,6 +65,13 @@ public:
      * @param level The minim blur level.
      */
     void SetRequiredBlurLevel(BlurLevel level);
+
+    /**
+     * @brief Sets the format of the image the blur textures are created from.
+     * The blur textures are created with the same number of bits per color channel on the next update.
+     * @param colorFormat The format of the main image.
+     */
+    void SetColorFormat(const Renderer::ColorFormat& colorFormat);
 
     /**
      * @brief Returns a list of descriptors for the given blur level.
@@ -98,18 +115,21 @@ private:
      */
     void AllocateTextures(const Renderer::Texture& sourceTexture);
 
-    GLuint m_vboBlur; //!< Vertex buffer object for the fullscreen blur quad.
-    GLuint m_vaoBlur; //!< Vertex array object for the fullscreen blur quad.
+    Renderer::Mesh m_blurMesh; //!< The blur mesh (a simple quad).
 
-    Renderer::Shader m_blur1Shader; //!< The shader used on the first blur pass.
-    Renderer::Shader m_blur2Shader; //!< The shader used for subsequent blur passes after the initial pass.
+    std::weak_ptr<Renderer::Shader> m_blur1Shader; //!< The shader used on the first blur pass.
+    std::weak_ptr<Renderer::Shader> m_blur2Shader; //!< The shader used for subsequent blur passes after the initial pass.
 
     int m_sourceTextureWidth{};  //!< Width of the source texture used to create the blur textures.
     int m_sourceTextureHeight{}; //!< Height of the source texture used to create the blur textures.
 
+    Renderer::ColorFormat m_colorFormat;        //!< Format of the image the blur textures are created from.
+    Renderer::ColorFormat m_textureColorFormat; //!< Format the current blur textures were created for.
+
     Renderer::Framebuffer m_blurFramebuffer;                                        //!< The framebuffer used to draw the blur textures.
     std::shared_ptr<Renderer::Sampler> m_blurSampler;                               //!< The blur sampler.
     std::array<std::shared_ptr<Renderer::Texture>, NumBlurTextures> m_blurTextures; //!< The blur textures for each pass.
+    std::array<std::shared_ptr<Renderer::TextureAttachment>, NumBlurTextures> m_blurAttachments; //!< The blur textures as framebuffer attachments, to render into them.
     BlurLevel m_blurLevel{BlurLevel::None};                                         //!< Current blur level.
 };
 

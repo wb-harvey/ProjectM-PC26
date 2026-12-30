@@ -1,11 +1,10 @@
 #include "PerPixelContext.hpp"
 
-#include "EquationCode.hpp"
+#include "EquationCompiler.hpp"
+#include "MilkdropPresetExceptions.hpp"
+#include "PerFrameContext.hpp"
 
-
-#ifdef MILKDROP_PRESET_DEBUG
-#include <iostream>
-#endif
+#include <Logging.hpp>
 
 #define REG_VAR(var) \
     var = projectm_eval_context_register_variable(perPixelCodeContext, #var);
@@ -112,23 +111,34 @@ void PerPixelContext::LoadPerFrameQVariables(PresetState& state, PerFrameContext
     }
 }
 
-void PerPixelContext::CompilePerPixelCode(const std::string& perPixelCode)
+void PerPixelContext::CompilePerPixelCode(const EquationCode& perPixelCode)
 {
-    if (perPixelCode.empty())
+    if (perPixelCode.Empty())
     {
         return;
     }
 
-    perPixelCodeHandle = EquationCode::Compile(perPixelCodeContext, perPixelCode.c_str());
+    perPixelCodeHandle = EquationCompiler::Compile(perPixelCodeContext, perPixelCode.Code().c_str());
     if (perPixelCodeHandle == nullptr)
     {
-#ifdef MILKDROP_PRESET_DEBUG
+        std::string error;
         int line;
         int col;
         auto* errmsg = projectm_eval_get_error(perPixelCodeContext, &line, &col);
-        std::cerr << "[Preset] Could not compile per-pixel code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
-#endif
-        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        if (errmsg)
+        {
+            error = "[PerPixelContext] Could not compile per-pixel code: ";
+            error += errmsg;
+            error += perPixelCode.FormatPresetLocation(line, col);
+        }
+        else
+        {
+            error = "[PerPixelContext] Could not compile per-pixel code.";
+        }
+        LOG_DEBUG("[PerPixelContext] Failed per-pixel code:\n" + perPixelCode.Code());
+        // Like Milkdrop, only this code block is disabled, the preset is still used.
+        LOG_WARN(error);
+        return;
     }
 }
 

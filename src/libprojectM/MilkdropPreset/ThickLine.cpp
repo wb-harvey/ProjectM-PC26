@@ -3,23 +3,28 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstddef>
 
 namespace libprojectM {
 namespace MilkdropPreset {
 
 ThickLine::ThickLine()
+    : m_mesh(Renderer::VertexBufferUsage::StreamDraw, true, false)
 {
-    RenderItem::Init();
+    m_mesh.SetRenderPrimitiveType(Renderer::Mesh::PrimitiveType::Triangles);
 }
 
-void ThickLine::InitVertexAttrib()
+void ThickLine::Clear(size_t capacity)
 {
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
+    m_mesh.Vertices().Get().clear();
+    m_mesh.Colors().Get().clear();
+    m_mesh.Vertices().Get().reserve(capacity);
+    m_mesh.Colors().Get().reserve(capacity);
+}
 
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(ColoredPoint), nullptr);
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(ColoredPoint), reinterpret_cast<void*>(offsetof(ColoredPoint, r)));
+void ThickLine::Add(const Vertex& vertex)
+{
+    m_mesh.Vertices().Get().push_back(vertex.point);
+    m_mesh.Colors().Get().push_back(vertex.color);
 }
 
 void ThickLine::DrawLine(const std::vector<Vertex>& vertices, bool isLoop, int width, int height)
@@ -32,13 +37,12 @@ void ThickLine::DrawLine(const std::vector<Vertex>& vertices, bool isLoop, int w
     points.reserve(vertices.size() + 1);
     for (auto vertex : vertices)
     {
-        vertex.point.x *= scaleX;
-        vertex.point.y *= scaleY;
-        if (!std::isfinite(vertex.point.x) || !std::isfinite(vertex.point.y))
+        vertex.point = {vertex.point.X() * scaleX, vertex.point.Y() * scaleY};
+        if (!std::isfinite(vertex.point.X()) || !std::isfinite(vertex.point.Y()))
         {
             continue;
         }
-        if (points.empty() || std::hypot(vertex.point.x - points.back().point.x, vertex.point.y - points.back().point.y) > 0.05f)
+        if (points.empty() || std::hypot(vertex.point.X() - points.back().point.X(), vertex.point.Y() - points.back().point.Y()) > 0.05f)
         {
             points.push_back(vertex);
         }
@@ -57,36 +61,34 @@ void ThickLine::DrawLine(const std::vector<Vertex>& vertices, bool isLoop, int w
     bool const closed = isLoop && count > 3;
 
     // The normal of the segment starting at a point.
-    std::vector<Point> normals(count - 1);
+    std::vector<Renderer::Point> normals(count - 1);
     for (size_t i = 0; i + 1 < count; i++)
     {
-        float const x = points[i + 1].point.x - points[i].point.x;
-        float const y = points[i + 1].point.y - points[i].point.y;
+        float const x = points[i + 1].point.X() - points[i].point.X();
+        float const y = points[i + 1].point.Y() - points[i].point.Y();
         float const length = std::max(std::hypot(x, y), 1.0e-6f);
-        normals[i] = Point(-y / length, x / length);
+        normals[i] = Renderer::Point(-y / length, x / length);
     }
 
     // Four points across the line: the soft edge, the full color, the full color and the other soft edge.
-    std::vector<std::array<ColoredPoint, 4>> rows(count);
+    std::vector<std::array<Vertex, 4>> rows(count);
     for (size_t i = 0; i < count; i++)
     {
         auto const& before = i > 0 ? normals[i - 1] : (closed ? normals.back() : normals.front());
         auto const& after = i + 1 < count ? normals[i] : (closed ? normals.front() : normals.back());
 
         // At a corner, the edges meet further outside. Limit this for very sharp ones.
-        Point normal(before.x + after.x, before.y + after.y);
-        float const length = std::hypot(normal.x, normal.y);
+        Renderer::Point normal(before.X() + after.X(), before.Y() + after.Y());
+        float const length = std::hypot(normal.X(), normal.Y());
         if (length < 1.0e-3f)
         {
             normal = after;
         }
         else
         {
-            normal.x /= length;
-            normal.y /= length;
-            float const stretch = 1.0f / std::max(normal.x * after.x + normal.y * after.y, 0.5f);
-            normal.x *= stretch;
-            normal.y *= stretch;
+            normal = {normal.X() / length, normal.Y() / length};
+            float const stretch = 1.0f / std::max(normal.X() * after.X() + normal.Y() * after.Y(), 0.5f);
+            normal = {normal.X() * stretch, normal.Y() * stretch};
         }
 
         // Lines thinner than a pixel get more transparent instead.
@@ -95,22 +97,24 @@ void ThickLine::DrawLine(const std::vector<Vertex>& vertices, bool isLoop, int w
         std::array<float, 4> const offsets{{-half - 0.5f, -half + 0.5f, half - 0.5f, half + 0.5f}};
         for (size_t edge = 0; edge < 4; edge++)
         {
-            auto& point = rows[i][edge];
-            point = points[i].point;
-            point.x = (point.x + normal.x * offsets[edge]) / scaleX;
-            point.y = (point.y + normal.y * offsets[edge]) / scaleY;
-            point.a = edge == 0 || edge == 3 ? 0.0f : point.a * std::min(thickness, 1.0f);
+            auto& corner = rows[i][edge];
+            corner = points[i];
+            corner.point = {(corner.point.X() + normal.X() * offsets[edge]) / scaleX,
+                            (corner.point.Y() + normal.Y() * offsets[edge]) / scaleY};
+            corner.color.SetA(edge == 0 || edge == 3 ? 0.0f : corner.color.A() * std::min(thickness, 1.0f));
         }
     }
 
-    m_triangles.clear();
-    m_triangles.reserve((count - 1) * 18);
+    Clear((count - 1) * 18);
     for (size_t i = 0; i + 1 < count; i++)
     {
         for (size_t edge = 0; edge < 3; edge++)
         {
-            m_triangles.insert(m_triangles.end(), {rows[i][edge], rows[i][edge + 1], rows[i + 1][edge],
-                                                   rows[i][edge + 1], rows[i + 1][edge + 1], rows[i + 1][edge]});
+            for (auto const* corner : {&rows[i][edge], &rows[i][edge + 1], &rows[i + 1][edge],
+                                       &rows[i][edge + 1], &rows[i + 1][edge + 1], &rows[i + 1][edge]})
+            {
+                Add(*corner);
+            }
         }
     }
     DrawTriangles();
@@ -122,11 +126,10 @@ void ThickLine::DrawDots(const std::vector<Vertex>& vertices, int width, int hei
     float const scaleX = static_cast<float>(width) * 0.5f;
     float const scaleY = static_cast<float>(height) * 0.5f;
 
-    m_triangles.clear();
-    m_triangles.reserve(vertices.size() * corners * 9);
+    Clear(vertices.size() * corners * 9);
     for (auto const& vertex : vertices)
     {
-        if (!std::isfinite(vertex.point.x) || !std::isfinite(vertex.point.y))
+        if (!std::isfinite(vertex.point.X()) || !std::isfinite(vertex.point.Y()))
         {
             continue;
         }
@@ -136,11 +139,11 @@ void ThickLine::DrawDots(const std::vector<Vertex>& vertices, int width, int hei
 
         auto const at = [&](int corner, float radius, float alpha) {
             float const angle = 6.2831853f * static_cast<float>(corner % corners) / static_cast<float>(corners);
-            auto point = vertex.point;
-            point.x += std::cos(angle) * radius / scaleX;
-            point.y += std::sin(angle) * radius / scaleY;
-            point.a *= alpha * std::min(thickness, 1.0f);
-            return point;
+            auto result = vertex;
+            result.point = {vertex.point.X() + std::cos(angle) * radius / scaleX,
+                            vertex.point.Y() + std::sin(angle) * radius / scaleY};
+            result.color.SetA(vertex.color.A() * alpha * std::min(thickness, 1.0f));
+            return result;
         };
 
         for (int corner = 0; corner < corners; corner++)
@@ -149,9 +152,12 @@ void ThickLine::DrawDots(const std::vector<Vertex>& vertices, int width, int hei
             auto const innerNext = at(corner + 1, half - 0.5f, 1.0f);
             auto const outer = at(corner, half + 0.5f, 0.0f);
             auto const outerNext = at(corner + 1, half + 0.5f, 0.0f);
-            m_triangles.insert(m_triangles.end(), {at(0, 0.0f, 1.0f), inner, innerNext,
-                                                   inner, outer, innerNext,
-                                                   outer, outerNext, innerNext});
+            for (auto const& point : {at(0, 0.0f, 1.0f), inner, innerNext,
+                                      inner, outer, innerNext,
+                                      outer, outerNext, innerNext})
+            {
+                Add(point);
+            }
         }
     }
     DrawTriangles();
@@ -159,17 +165,16 @@ void ThickLine::DrawDots(const std::vector<Vertex>& vertices, int width, int hei
 
 void ThickLine::DrawTriangles()
 {
-    if (m_triangles.empty())
+    if (m_mesh.Vertices().Empty())
     {
         return;
     }
 
-    glBindVertexArray(m_vaoID);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(ColoredPoint) * m_triangles.size()), m_triangles.data(), GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(m_triangles.size()));
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    m_mesh.Indices().Resize(m_mesh.VertexCount());
+    m_mesh.Indices().MakeContinuous();
+    m_mesh.Update();
+    m_mesh.Draw();
+    Renderer::Mesh::Unbind();
 }
 
 } // namespace MilkdropPreset

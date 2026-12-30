@@ -43,12 +43,19 @@ public:
 
     void DrawInitialImage(const std::shared_ptr<Renderer::Texture>& image, const Renderer::RenderContext& renderContext) override;
 
+    void BindFramebuffer() override;
+
 private:
     /**
      * @brief Sets the size of all buffers.
      * @return true if the size has changed.
      */
     auto SetSize(const Renderer::RenderContext& renderContext) -> bool;
+
+    /**
+     * @brief Uses the given color format for all images. If it changes, the previous image is lost.
+     */
+    void UpdateColorFormat(const Renderer::ColorFormat& colorFormat);
 
     /**
      * @brief Uses the same main image in both presets.

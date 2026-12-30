@@ -1,0 +1,63 @@
+#include <gtest/gtest.h>
+
+#include <MilkdropPreset/EquationCompiler.hpp>
+
+namespace EquationCompiler = libprojectM::MilkdropPreset::EquationCompiler;
+
+namespace {
+
+auto Evaluate(const char* code) -> double
+{
+    auto* const memory = projectm_eval_memory_buffer_create();
+    auto* const context = projectm_eval_context_create(memory, nullptr);
+    auto* const result = projectm_eval_context_register_variable(context, "a");
+    auto* const compiled = EquationCompiler::Compile(context, code);
+    EXPECT_NE(compiled, nullptr) << code;
+    EquationCompiler::ResetLoopLimit();
+    projectm_eval_code_execute(compiled);
+    double const value = *result;
+    projectm_eval_code_destroy(compiled);
+    projectm_eval_context_destroy(context);
+    projectm_eval_memory_buffer_destroy(memory);
+    return value;
+}
+
+} // namespace
+
+TEST(EquationCompiler, Loops)
+{
+    EXPECT_DOUBLE_EQ(Evaluate("loop(42, a = a + 1);"), 42.0);
+    EXPECT_DOUBLE_EQ(Evaluate("loop(2.9, a = a + 1); loop(-1, a = a + 1); loop(0.5, a = a + 1);"), 2.0);
+    EXPECT_DOUBLE_EQ(Evaluate("loop(100, loop(100, a = a + 1));"), 10000.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 5; while(a = a - 1);"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1 + loop(3, 7);"), 8.0);
+    EXPECT_DOUBLE_EQ(Evaluate("if(1, loop(3, a = a + 1; a = a + 1), 0);"), 6.0);
+    EXPECT_DOUBLE_EQ(Evaluate("loop(2000000, a = a + 1);"), 1048576.0);
+}
+
+TEST(EquationCompiler, NestedLoopsEnd)
+{
+    EXPECT_TRUE(Evaluate("loop(1000000, loop(1000000, a = a + 1));") <= 10000000.0);
+    EXPECT_TRUE(Evaluate("while(while(a = a + 1));") <= 10000001.0);
+}
+
+TEST(EquationCompiler, Modulo)
+{
+    EXPECT_DOUBLE_EQ(Evaluate("a = 7.9 % 4;"), 3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -7; a = a % 4;"), -3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 17; a %= 5;"), 2.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 17 % 0.5;"), 0.0);
+
+    // The smallest number and -1 stopped the program, already when compiling constants.
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1e300 % -1;"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -1e300; b = -1; a = a % b;"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1e300; a %= -1;"), 0.0);
+}
+
+TEST(EquationCompiler, MemoryFunctions)
+{
+    EXPECT_DOUBLE_EQ(Evaluate("memset(10, 5, 3); memcpy(20, 11, 2); a = megabuf(20) + megabuf(21) + megabuf(22);"), 10.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = memset(10, 5, 3);"), 10.0);
+    // This took about an hour.
+    EXPECT_DOUBLE_EQ(Evaluate("loop(1000000, memset(0, 1, 8388608)); loop(1000000, memcpy(0, 1, 8388607)); a = 1;"), 1.0);
+}

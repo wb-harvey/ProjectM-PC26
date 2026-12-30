@@ -1,24 +1,26 @@
-#include "TextureManager.hpp"
+#include "Renderer/TextureManager.hpp"
 
 #include "FilePath.hpp"
-#include "FileScanner.hpp"
-#include "IdleTextures.hpp"
-#include "MilkdropNoise.hpp"
-#include "Texture.hpp"
-#include "Utils.hpp"
+#include "Renderer/FileScanner.hpp"
+#include "Renderer/IdleTextures.hpp"
+#include "Renderer/MilkdropNoise.hpp"
+#include "Renderer/Texture.hpp"
 
-#include <SOIL2/SOIL2.h>
+#include <Logging.hpp>
+#include <Utils.hpp>
+
+#include <stb_image.h>
+extern "C" {
+#include <stbi_DDS.h>
+}
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <fstream>
 #include <memory>
 #include <random>
 #include <vector>
-
-#ifdef DEBUG
-#include <iostream>
-#endif
 
 // Missing in macOS SDK. Query will most certainly fail, but then use the default format.
 #ifndef GL_TEXTURE_IMAGE_FORMAT
@@ -29,6 +31,9 @@ namespace libprojectM {
 namespace Renderer {
 
 namespace {
+
+//! The contents of the placeholder. Without any, they'd be undefined.
+constexpr std::array<unsigned char, 3> BlackPixel{};
 
 /**
  * @brief Reads an image file, whatever characters its name has.
@@ -55,11 +60,48 @@ auto ReadImageFile(const std::string& fileName) -> std::vector<unsigned char>
     return contents;
 }
 
+using ImageData = std::unique_ptr<stbi_uc, decltype(&free)>;
+
+/**
+ * @brief Loads an image file, with four channels per pixel.
+ * @param fileName The file name.
+ * @param[out] width The width of the image.
+ * @param[out] height The height of the image.
+ * @return The pixels. Empty if the file can't be read, isn't an image, or is too large.
+ */
+auto LoadImageFile(const std::string& fileName, int& width, int& height) -> ImageData
+{
+    static constexpr int64_t maxPixels{8192 * 8192};
+
+    ImageData pixels{nullptr, free};
+    auto const contents = ReadImageFile(fileName);
+    if (contents.empty())
+    {
+        return pixels;
+    }
+
+    auto const size = static_cast<int>(contents.size());
+    int channels{};
+    if (stbi__dds_test_memory(contents.data(), size) != 0)
+    {
+        pixels.reset(static_cast<stbi_uc*>(stbi__dds_load_from_memory(contents.data(), size, &width, &height, &channels, 4)));
+        return pixels;
+    }
+
+    if (stbi_info_from_memory(contents.data(), size, &width, &height, &channels) == 0 ||
+        static_cast<int64_t>(width) * height > maxPixels)
+    {
+        return pixels;
+    }
+    pixels.reset(stbi_load_from_memory(contents.data(), size, &width, &height, &channels, 4));
+    return pixels;
+}
+
 } // namespace
 
 TextureManager::TextureManager(const std::vector<std::string>& textureSearchPaths)
     : m_textureSearchPaths(textureSearchPaths)
-    , m_placeholderTexture(std::make_shared<Texture>("placeholder", 1, 1, false))
+    , m_placeholderTexture(std::make_shared<Texture>("placeholder", BlackPixel.data(), GL_TEXTURE_2D, 1, 1, 0, GL_RGB, GL_RGB, GL_UNSIGNED_BYTE, false))
 {
     Preload();
 }
@@ -141,23 +183,17 @@ auto TextureManager::LoadSpriteImage(const std::string& fileName, uint32_t color
 
     if (bestFile == nullptr)
     {
-#ifdef DEBUG
-        std::cerr << "Failed to find sprite " << fileName << std::endl;
-#endif
+        LOG_WARN("[TextureManager] Failed to find sprite \"" + fileName + "\"");
         return {};
     }
 
     int width{};
     int height{};
-    int channels{};
-    auto const contents = ReadImageFile(bestFile->filePath);
-    if (contents.empty())
-    {
-        return {};
-    }
-    auto* pixels = SOIL_load_image_from_memory(contents.data(), static_cast<int>(contents.size()), &width, &height, &channels, SOIL_LOAD_RGBA);
+    auto const imageData = LoadImageFile(bestFile->filePath, width, height);
+    auto* const pixels = imageData.get();
     if (pixels == nullptr)
     {
+        LOG_WARN("[TextureManager] Failed to load sprite \"" + fileName + "\"");
         return {};
     }
 
@@ -179,7 +215,6 @@ auto TextureManager::LoadSpriteImage(const std::string& fileName, uint32_t color
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, textureId);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    SOIL_free_image_data(pixels);
     glGenerateMipmap(GL_TEXTURE_2D);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -193,31 +228,34 @@ auto TextureManager::LoadSpriteImage(const std::string& fileName, uint32_t color
 void TextureManager::Preload()
 {
     // Create samplers
-    m_samplers.emplace(std::pair<GLint, GLint>(GL_CLAMP_TO_EDGE, GL_LINEAR), std::make_shared<Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR));
-    m_samplers.emplace(std::pair<GLint, GLint>(GL_CLAMP_TO_EDGE, GL_NEAREST), std::make_shared<Sampler>(GL_CLAMP_TO_EDGE, GL_NEAREST));
-    m_samplers.emplace(std::pair<GLint, GLint>(GL_REPEAT, GL_LINEAR), std::make_shared<Sampler>(GL_REPEAT, GL_LINEAR));
-    m_samplers.emplace(std::pair<GLint, GLint>(GL_REPEAT, GL_NEAREST), std::make_shared<Sampler>(GL_REPEAT, GL_NEAREST));
+    m_samplers.emplace(std::make_pair(GL_CLAMP_TO_EDGE, GL_LINEAR), std::make_shared<Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR));
+    m_samplers.emplace(std::make_pair(GL_CLAMP_TO_EDGE, GL_NEAREST), std::make_shared<Sampler>(GL_CLAMP_TO_EDGE, GL_NEAREST));
+    m_samplers.emplace(std::make_pair(GL_REPEAT, GL_LINEAR), std::make_shared<Sampler>(GL_REPEAT, GL_LINEAR));
+    m_samplers.emplace(std::make_pair(GL_REPEAT, GL_NEAREST), std::make_shared<Sampler>(GL_REPEAT, GL_NEAREST));
 
     int width{};
     int height{};
+    int channels{};
 
-    unsigned int tex = SOIL_load_OGL_texture_from_memory(
-        M_data,
-        M_bytes,
-        SOIL_LOAD_AUTO,
-        SOIL_CREATE_NEW_ID,
-        SOIL_FLAG_POWER_OF_TWO | SOIL_FLAG_MULTIPLY_ALPHA, &width, &height);
+    {
+        std::unique_ptr<stbi_uc, decltype(&free)> const imageData(stbi_load_from_memory(M_data, M_bytes, &width, &height, &channels, 0), free);
 
-    m_textures["idlem"] = std::make_shared<Texture>("idlem", tex, GL_TEXTURE_2D, width, height, false);;
+        if (imageData.get() != nullptr)
+        {
+            auto format = TextureFormatFromChannels(channels);
+            m_textures["idlem"] = std::make_shared<Texture>("idlem", reinterpret_cast<const void*>(imageData.get()), GL_TEXTURE_2D, width, height, 0, format, format, GL_UNSIGNED_BYTE, false);
+        }
+    }
 
-    tex = SOIL_load_OGL_texture_from_memory(
-        headphones_data,
-        headphones_bytes,
-        SOIL_LOAD_AUTO,
-        SOIL_CREATE_NEW_ID,
-        SOIL_FLAG_POWER_OF_TWO | SOIL_FLAG_MULTIPLY_ALPHA, &width, &height);
+    {
+        std::unique_ptr<stbi_uc, decltype(&free)> const imageData(stbi_load_from_memory(headphones_data, headphones_bytes, &width, &height, &channels, 0), free);
 
-    m_textures["idleheadphones"] = std::make_shared<Texture>("idleheadphones", tex, GL_TEXTURE_2D, width, height, false);;
+        if (imageData.get() != nullptr)
+        {
+            auto format = TextureFormatFromChannels(channels);
+            m_textures["idleheadphones"] = std::make_shared<Texture>("idleheadphones", reinterpret_cast<const void*>(imageData.get()), GL_TEXTURE_2D, width, height, 0, format, format, GL_UNSIGNED_BYTE, false);
+        }
+    }
 
     // Noise textures
     m_textures["noise_lq_lite"] = MilkdropNoise::LowQualityLite();
@@ -283,14 +321,13 @@ void TextureManager::PurgeTextures()
     {
         return;
     }
-    // Purge one texture. No need to inform presets, as the texture shouldn't be in use anymore.
-    // If this really happens for some reason, it'll simply be reloaded on the next frame.
+
+    // Purge one texture. No need to inform presets, as the texture will stay alive until the preset
+    // is unloaded.
     m_textures.erase(m_textures.find(biggestName));
     m_textureStats.erase(m_textureStats.find(biggestName));
 
-#ifdef DEBUG
-    std::cerr << "Purged texture " << biggestName << std::endl;
-#endif
+    LOG_DEBUG("[TextureManager] Purged texture \"" + biggestName + "\"");
 }
 
 auto TextureManager::TryLoadingTexture(const std::string& name) -> TextureSamplerDescriptor
@@ -301,9 +338,61 @@ auto TextureManager::TryLoadingTexture(const std::string& name) -> TextureSample
 
     ExtractTextureSettings(name, wrapMode, filterMode, unqualifiedName);
 
+    std::string lowerCaseUnqualifiedName = Utils::ToLower(unqualifiedName);
+
+    // Try callback first if registered
+    if (m_textureLoadCallback)
+    {
+        TextureLoadData loadData;
+        m_textureLoadCallback(unqualifiedName, loadData);
+
+        // Check if callback provided an existing OpenGL texture ID
+        if (loadData.textureId != 0 && loadData.width > 0 && loadData.height > 0)
+        {
+            // App-provided textures are not owned by projectM - pass false for ownership
+            auto newTexture = std::make_shared<Texture>(unqualifiedName, loadData.textureId,
+                                                        GL_TEXTURE_2D, loadData.width, loadData.height, true, false);
+            m_textures[lowerCaseUnqualifiedName] = newTexture;
+            uint32_t memoryBytes = loadData.width * loadData.height * (loadData.channels > 0 ? loadData.channels : 4);
+            m_textureStats.insert({lowerCaseUnqualifiedName, {memoryBytes}});
+            LOG_DEBUG("[TextureManager] Loaded texture \"" + unqualifiedName + "\" from callback (texture ID)");
+            return {newTexture, m_samplers.at({wrapMode, filterMode}), name, unqualifiedName};
+        }
+        else if (loadData.textureId != 0)
+        {
+            LOG_WARN("[TextureManager] Callback provided texture ID for \"" + unqualifiedName + "\" but width/height are invalid; falling back to filesystem");
+        }
+
+        // Check if callback provided raw pixel data
+        if (loadData.data != nullptr && loadData.width > 0 && loadData.height > 0)
+        {
+            int width = static_cast<int>(loadData.width);
+            int height = static_cast<int>(loadData.height);
+            int channels = static_cast<int>(loadData.channels > 0 ? loadData.channels : 4);
+
+            auto format = TextureFormatFromChannels(channels);
+            auto newTexture = std::make_shared<Texture>(unqualifiedName,
+                                                        reinterpret_cast<const void*>(loadData.data),
+                                                        GL_TEXTURE_2D, width, height, 0,
+                                                        format, format, GL_UNSIGNED_BYTE, true);
+            if (!newTexture->Empty())
+            {
+                m_textures[lowerCaseUnqualifiedName] = newTexture;
+                uint32_t memoryBytes = width * height * channels;
+                m_textureStats.insert({lowerCaseUnqualifiedName, {memoryBytes}});
+                LOG_DEBUG("[TextureManager] Loaded texture \"" + unqualifiedName + "\" from callback (pixel data)");
+                return {newTexture, m_samplers.at({wrapMode, filterMode}), name, unqualifiedName};
+            }
+            else
+            {
+                LOG_WARN("[TextureManager] Failed to create OpenGL texture from callback pixel data for \"" + unqualifiedName + "\"; falling back to filesystem");
+            }
+        }
+    }
+
+    // Fall back to filesystem loading
     ScanTextures();
 
-    std::string lowerCaseUnqualifiedName = Utils::ToLower(unqualifiedName);
     for (const auto& file : m_scannedTextureFiles)
     {
         if (file.lowerCaseBaseName != lowerCaseUnqualifiedName)
@@ -315,16 +404,12 @@ auto TextureManager::TryLoadingTexture(const std::string& name) -> TextureSample
 
         if (texture)
         {
-#ifdef DEBUG
-            std::cerr << "Loaded texture " << unqualifiedName << std::endl;
-#endif
-            return {texture, m_samplers.at({wrapMode, filterMode}), name, unqualifiedName};;
+            LOG_DEBUG("[TextureManager] Loaded texture \"" + unqualifiedName + "\" from file: " + file.filePath);
+            return {texture, m_samplers.at({wrapMode, filterMode}), name, unqualifiedName};
         }
     }
 
-#ifdef DEBUG
-    std::cerr << "Failed to find texture " << unqualifiedName << std::endl;
-#endif
+    LOG_WARN("[TextureManager] Failed to find requested texture \"" + unqualifiedName + "\"");
 
     // Return a placeholder.
     return {m_placeholderTexture, m_samplers.at({wrapMode, filterMode}), name, unqualifiedName};
@@ -332,8 +417,6 @@ auto TextureManager::TryLoadingTexture(const std::string& name) -> TextureSample
 
 auto TextureManager::LoadTexture(const ScannedFile& file) -> std::shared_ptr<Texture>
 {
-    std::string unqualifiedName;
-
     if (m_textures.find(file.lowerCaseBaseName) != m_textures.end())
     {
         return m_textures.at(file.lowerCaseBaseName);
@@ -342,25 +425,18 @@ auto TextureManager::LoadTexture(const ScannedFile& file) -> std::shared_ptr<Tex
     int width{};
     int height{};
 
-    auto const contents = ReadImageFile(file.filePath);
-    if (contents.empty())
-    {
-        return {};
-    }
-    unsigned int const tex = SOIL_load_OGL_texture_from_memory(
-        contents.data(),
-        static_cast<unsigned int>(contents.size()),
-        SOIL_LOAD_RGBA,
-        SOIL_CREATE_NEW_ID,
-        SOIL_FLAG_MULTIPLY_ALPHA, &width, &height);
+    auto const imageData = LoadImageFile(file.filePath, width, height);
 
-    if (tex == 0)
+    if (imageData.get() == nullptr)
     {
+        LOG_DEBUG("[TextureManager] Failed to decode image data.");
         return {};
     }
 
-    uint32_t memoryBytes = width * height * 4; // RGBA, unsigned byte color channels.
-    auto newTexture = std::make_shared<Texture>(unqualifiedName, tex, GL_TEXTURE_2D, width, height, true);
+    auto format = TextureFormatFromChannels(4);
+    auto newTexture = std::make_shared<Texture>(file.lowerCaseBaseName, reinterpret_cast<const void*>(imageData.get()), GL_TEXTURE_2D, width, height, 0, format, format, GL_UNSIGNED_BYTE, true);
+
+    uint32_t const memoryBytes = width * height * 4; // RGBA, unsigned byte color channels.
     m_textures[file.lowerCaseBaseName] = newTexture;
     m_textureStats.insert({file.lowerCaseBaseName, {memoryBytes}});
 
@@ -380,7 +456,7 @@ auto TextureManager::GetRandomTexture(const std::string& randomName) -> TextureS
 
     if (m_scannedTextureFiles.empty())
     {
-        // Return a placeholder, so the shader using it still compiles.
+        LOG_DEBUG("[TextureManager] Texture file list is empty.");
         return {m_placeholderTexture, GetSampler(randomName), randomName, randomName};
     }
 
@@ -417,6 +493,8 @@ auto TextureManager::GetRandomTexture(const std::string& randomName) -> TextureS
     // If a prefix was set and no file matched, filename can be empty.
     if (selectedFilename.empty())
     {
+        LOG_DEBUG("[TextureManager] No random texture found. Prefix: \"" + prefix + "\".");
+        // Like a missing regular texture, use the placeholder, so the shader still declares the sampler and compiles.
         return {m_placeholderTexture, GetSampler(randomName), randomName, randomName};
     }
 
@@ -496,6 +574,28 @@ void TextureManager::ScanTextures()
         fileScanner.Scan(std::bind(&TextureManager::AddTextureFile, this, _1, _2));
         m_filesScanned = true;
     }
+}
+
+uint32_t TextureManager::TextureFormatFromChannels(int channels)
+{
+    switch (channels)
+    {
+        case 1:
+            return GL_RED;
+        case 2:
+            return GL_RG;
+        case 3:
+            return GL_RGB;
+        case 4:
+            return GL_RGBA;
+        default:
+            return 0;
+    }
+}
+
+void TextureManager::SetTextureLoadCallback(TextureLoadCallback callback)
+{
+    m_textureLoadCallback = std::move(callback);
 }
 
 } // namespace Renderer

@@ -4,9 +4,8 @@
 #include "MilkdropShader.hpp"
 #include "VideoEcho.hpp"
 
-#include <Renderer/RenderItem.hpp>
+#include <Renderer/Mesh.hpp>
 
-#include <array>
 #include <memory>
 #include <vector>
 
@@ -16,14 +15,11 @@ namespace MilkdropPreset {
 /**
  * @brief Draws the final composite effect, either a shader or Milkdrop 1 effects.
  */
-class FinalComposite : public Renderer::RenderItem
+class FinalComposite
 {
 public:
-    ~FinalComposite() override;
 
     FinalComposite();
-
-    void InitVertexAttrib() override;
 
     /**
      * @brief Loads the composite shader, if the preset uses one.
@@ -74,22 +70,6 @@ public:
 
 private:
     /**
-     * Composite mesh vertex with all required attributes.
-     */
-    struct MeshVertex {
-        float x{}; //!< Vertex X coordinate.
-        float y{}; //!< Vertex Y coordinate.
-        float r{}; //!< Vertex red color value.
-        float g{}; //!< Vertex green color value.
-        float b{}; //!< Vertex blue color value.
-        float a{}; //!< Vertex alpha value.
-        float u{}; //!< Texture X coordinate.
-        float v{}; //!< Texture Y coordinate.
-        float radius{};
-        float angle{};
-    };
-
-    /**
      * @brief Initializes the vertex array and fills in static data if needed.
      *
      * The vertices will only be reinitialized if the viewport size changed.
@@ -121,16 +101,15 @@ private:
     static constexpr int vertexCount{compositeGridWidth * compositeGridHeight};
     static constexpr int indexCount{(compositeGridWidth - 2) * (compositeGridHeight - 2) * 6};
 
-    GLuint m_elementBuffer{}; //!< Element buffer holding the draw indices.
-    std::array<MeshVertex, vertexCount> m_vertices{}; //!< Composite grid vertices
-    std::array<int, indexCount> m_indices{}; //!< Composite grid draw indices
+    Renderer::Mesh m_compositeMesh;                                                                 //!< The composite shader mesh.
+    Renderer::VertexBuffer<Renderer::Point> m_radiusAngle{Renderer::VertexBufferUsage::StreamDraw}; //!< Additional vertex attribute array for radius and angle.
 
     int m_viewportWidth{};  //!< Last known viewport width.
     int m_viewportHeight{}; //!< Last known viewport height.
 
     std::unique_ptr<MilkdropShader> m_compositeShader; //!< The composite shader. Either preset-defined or empty.
-    std::unique_ptr<VideoEcho> m_videoEcho; //!< Video echo effect. Used if no composite shader is loaded and video echo is enabled.
-    std::unique_ptr<Filters> m_filters; //!< Color post-processing filters. Used if no composite shader is loaded.
+    std::unique_ptr<VideoEcho> m_videoEcho;            //!< Video echo effect. Used if no composite shader is loaded and video echo is enabled.
+    std::unique_ptr<Filters> m_filters;                //!< Color post-processing filters. Used if no composite shader is loaded.
 };
 
 } // namespace MilkdropPreset

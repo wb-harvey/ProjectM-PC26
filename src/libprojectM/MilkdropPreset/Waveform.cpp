@@ -5,36 +5,21 @@
 
 #include "Waveforms/Factory.hpp"
 
-#include <projectM-opengl.h>
+#include <Renderer/BlendMode.hpp>
 
-#include <Audio/AudioConstants.hpp>
+#include <../Renderer/OpenGL.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 
-using libprojectM::Renderer::RenderItem;
-
 namespace libprojectM {
 namespace MilkdropPreset {
 
 Waveform::Waveform(PresetState& presetState)
-    : RenderItem()
-    , m_presetState(presetState)
+    : m_presetState(presetState)
+    , m_waveMesh(Renderer::VertexBufferUsage::StreamDraw)
 {
-    RenderItem::Init();
-}
-
-void Waveform::InitVertexAttrib()
-{
-    glEnableVertexAttribArray(0);
-    glDisableVertexAttribArray(1);
-
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-
-    std::vector<Point> vertexData;
-    vertexData.resize(std::max(libprojectM::Audio::SpectrumSamples, libprojectM::Audio::WaveformSamples) * 2 + 2);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(Point) * vertexData.size(), vertexData.data(), GL_STREAM_DRAW);
 }
 
 auto Waveform::ToMode(int mode) -> WaveformMode
@@ -117,12 +102,12 @@ void Waveform::DrawMorphed(const PerFrameContext& presetPerFrameContext, int old
         }
         else if (index + 1 < oldVertices.size())
         {
-            oldVertex.x += (oldVertices[index + 1].x - oldVertex.x) * fraction;
-            oldVertex.y += (oldVertices[index + 1].y - oldVertex.y) * fraction;
+            oldVertex.SetX(oldVertex.X() + (oldVertices[index + 1].X() - oldVertex.X()) * fraction);
+            oldVertex.SetY(oldVertex.Y() + (oldVertices[index + 1].Y() - oldVertex.Y()) * fraction);
         }
 
-        vertices[i].x = vertices[i].x * mix + oldVertex.x * (1.0f - mix);
-        vertices[i].y = vertices[i].y * mix + oldVertex.y * (1.0f - mix);
+        vertices[i] = Renderer::Point(vertices[i].X() * mix + oldVertex.X() * (1.0f - mix),
+                                      vertices[i].Y() * mix + oldVertex.Y() * (1.0f - mix));
     }
 
     auto const breakPosition = vertices.begin() + static_cast<std::ptrdiff_t>(std::min(lineBreak, vertices.size()));
@@ -145,19 +130,19 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
 #endif
     glLineWidth(1);
 
-    m_presetState.untexturedShader.Bind();
-    m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjectionFlipped);
-    m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
+    auto shader = m_presetState.untexturedShader.lock();
+    shader->Bind();
+    shader->SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjectionFlipped);
+    shader->SetUniformFloat("vertex_point_size", 1.0f);
 
     // Additive wave drawing (vice overwrite)
-    glEnable(GL_BLEND);
     if (additive)
     {
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        Renderer::BlendMode::Set(true, Renderer::BlendMode::Function::SourceAlpha, Renderer::BlendMode::Function::One);
     }
     else
     {
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        Renderer::BlendMode::Set(true, Renderer::BlendMode::Function::SourceAlpha, Renderer::BlendMode::Function::OneMinusSourceAlpha);
     }
 
     auto const color = Color(presetPerFrameContext, opacity);
@@ -171,7 +156,7 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
             line.reserve(smoothedWave.size());
             for (auto const& point : smoothedWave)
             {
-                line.push_back({{point.x, point.y, color[0], color[1], color[2], color[3]}, thickness});
+                line.push_back({point, {color[0], color[1], color[2], color[3]}, thickness});
             }
             if (useDots)
             {
@@ -183,15 +168,12 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
             }
         }
 
-        glDisable(GL_BLEND);
+        Renderer::BlendMode::SetBlendActive(false);
         Renderer::Shader::Unbind();
         return;
     }
 
     glVertexAttrib4f(1, color[0], color[1], color[2], color[3]);
-
-    glBindVertexArray(m_vaoID);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
 
     for (auto& smoothedWave : smoothedVertices)
     {
@@ -206,7 +188,11 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
         const auto incrementX = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
         const auto incrementY = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
 
-        GLuint drawType = useDots ? GL_POINTS : (isLoop ? GL_LINE_LOOP : GL_LINE_STRIP);
+        m_waveMesh.SetRenderPrimitiveType(useDots
+                                              ? Renderer::Mesh::PrimitiveType::Points
+                                          : isLoop
+                                              ? Renderer::Mesh::PrimitiveType::LineLoop
+                                              : Renderer::Mesh::PrimitiveType::LineStrip);
 
         // If thick outline is used, draw the shape four times with slight offsets
         // (top left, top right, bottom right, bottom left).
@@ -220,42 +206,42 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
                 case 1:
                     for (auto j = 0U; j < smoothedWave.size(); j++)
                     {
-                        smoothedWave[j].x += incrementX;
+                        smoothedWave[j].SetX(smoothedWave[j].X() + incrementX);
                     }
                     break;
 
                 case 2:
                     for (auto j = 0U; j < smoothedWave.size(); j++)
                     {
-                        smoothedWave[j].y += incrementY;
+                        smoothedWave[j].SetY(smoothedWave[j].Y() + incrementY);
                     }
                     break;
 
                 case 3:
                     for (auto j = 0U; j < smoothedWave.size(); j++)
                     {
-                        smoothedWave[j].x -= incrementX;
+                        smoothedWave[j].SetX(smoothedWave[j].X() - incrementX);
                     }
                     break;
             }
 
-            glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(Point) * smoothedWave.size(), smoothedWave.data());
-            glDrawArrays(drawType, 0, static_cast<GLsizei>(smoothedWave.size()));
+            m_waveMesh.Vertices().Set(smoothedWave);
+            m_waveMesh.Indices().Resize(smoothedWave.size());
+            m_waveMesh.Indices().MakeContinuous();
+            m_waveMesh.Update();
+            m_waveMesh.Draw();
 
-            if (drawType != GL_POINTS)
+            if (!useDots)
             {
                 // Direct3D 9 also draws the last pixel of each line segment, while OpenGL leaves it out.
                 // Without it, a small wave with segments shorter than a pixel would be invisible.
-                glDrawArrays(GL_POINTS, 1, static_cast<GLsizei>(smoothedWave.size()) - 1);
+                m_waveMesh.DrawPoints(1, static_cast<uint32_t>(smoothedWave.size()) - 1);
             }
         }
     }
 
-    glDisable(GL_BLEND);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
-
+    Renderer::BlendMode::SetBlendActive(false);
+    Renderer::Mesh::Unbind();
     Renderer::Shader::Unbind();
 }
 

@@ -1,8 +1,13 @@
 #include "BlurTexture.hpp"
 
 #include "PerFrameContext.hpp"
+#include "PresetState.hpp"
 
 #include "MilkdropStaticShaders.hpp"
+
+#include <Renderer/BlendMode.hpp>
+#include <Renderer/Point.hpp>
+#include <Renderer/ShaderCache.hpp>
 
 #include <array>
 
@@ -10,41 +15,23 @@ namespace libprojectM {
 namespace MilkdropPreset {
 
 BlurTexture::BlurTexture()
-    : m_blurSampler(std::make_shared<Renderer::Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR))
+    : m_blurMesh(Renderer::VertexBufferUsage::StaticDraw, false, true)
+    , m_blurSampler(std::make_shared<Renderer::Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR))
 {
-    auto staticShaders = libprojectM::MilkdropPreset::MilkdropStaticShaders::Get();
+    // Initialize blur mesh with a single fullscreen quad.
+    m_blurMesh.SetRenderPrimitiveType(Renderer::Mesh::PrimitiveType::TriangleStrip);
 
-    // Compile shader sources
-    m_blur1Shader.CompileProgram(staticShaders->GetBlurVertexShader(),
-                                 staticShaders->GetBlur1FragmentShader());
-    m_blur2Shader.CompileProgram(staticShaders->GetBlurVertexShader(),
-                                 staticShaders->GetBlur2FragmentShader());
+    m_blurMesh.Vertices().Set({{-1.0f, -1.0f},
+                               {1.0f, -1.0f},
+                               {-1.0f, 1.0f},
+                               {1.0f, 1.0f}});
 
-    m_blurFramebuffer.CreateColorAttachment(0, 0);
+    m_blurMesh.UVs().Set({{0.0, 0.0},
+                          {1.0, 0.0},
+                          {0.0, 1.0},
+                          {1.0, 1.0}});
 
-    // Initialize Blur VAO/VBO with a single fullscreen quad.
-    static constexpr std::array<float, 16> pointsBlur{
-        -1.0, -1.0, 0.0, 0.0,
-        1.0, -1.0, 1.0, 0.0,
-        -1.0, 1.0, 0.0, 1.0,
-        1.0, 1.0, 1.0, 1.0};
-
-    glGenBuffers(1, &m_vboBlur);
-    glGenVertexArrays(1, &m_vaoBlur);
-
-    glBindVertexArray(m_vaoBlur);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vboBlur);
-
-    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * pointsBlur.size(), pointsBlur.data(), GL_STATIC_DRAW);
-
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, nullptr);                                    // Position at index 0 and 1
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<void*>(sizeof(float) * 2)); // Texture coord at index 2 and 3
-
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    m_blurMesh.Update();
 
     // Initialize with empty textures.
     for (size_t i = 0; i < m_blurTextures.size(); i++)
@@ -59,15 +46,41 @@ BlurTexture::BlurTexture()
     }
 }
 
-BlurTexture::~BlurTexture()
+void BlurTexture::Initialize(const Renderer::RenderContext& renderContext)
 {
-    glDeleteBuffers(1, &m_vboBlur);
-    glDeleteVertexArrays(1, &m_vaoBlur);
+    auto staticShaders = libprojectM::MilkdropPreset::MilkdropStaticShaders::Get();
+
+    // Load/compile shader sources
+    auto blur1Shader = renderContext.shaderCache->Get("milkdrop_blur1");
+    if (!blur1Shader)
+    {
+        blur1Shader = std::make_shared<Renderer::Shader>();
+        blur1Shader->CompileProgram(staticShaders->GetBlurVertexShader(),
+                                    staticShaders->GetBlur1FragmentShader());
+        renderContext.shaderCache->Insert("milkdrop_blur1", blur1Shader);
+    }
+
+    auto blur2Shader = renderContext.shaderCache->Get("milkdrop_blur2");
+    if (!blur2Shader)
+    {
+        blur2Shader = std::make_shared<Renderer::Shader>();
+        blur2Shader->CompileProgram(staticShaders->GetBlurVertexShader(),
+                                    staticShaders->GetBlur2FragmentShader());
+        renderContext.shaderCache->Insert("milkdrop_blur2", blur2Shader);
+    }
+
+    m_blur1Shader = blur1Shader;
+    m_blur2Shader = blur2Shader;
 }
 
 void BlurTexture::SetRequiredBlurLevel(BlurTexture::BlurLevel level)
 {
     m_blurLevel = std::max(level, m_blurLevel);
+}
+
+void BlurTexture::SetColorFormat(const Renderer::ColorFormat& colorFormat)
+{
+    m_colorFormat = colorFormat;
 }
 
 auto BlurTexture::GetDescriptorsForBlurLevel(BlurTexture::BlurLevel blurLevel) const -> std::vector<Renderer::TextureSamplerDescriptor>
@@ -141,8 +154,7 @@ void BlurTexture::Update(const Renderer::Texture& sourceTexture, const PerFrameC
 
     m_blurFramebuffer.Bind(0);
 
-    glBlendFunc(GL_ONE, GL_ZERO);
-    glBindVertexArray(m_vaoBlur);
+    Renderer::BlendMode::Set(true, Renderer::BlendMode::Function::One, Renderer::BlendMode::Function::Zero);
 
     for (unsigned int pass = 0; pass < passes; pass++)
     {
@@ -152,17 +164,35 @@ void BlurTexture::Update(const Renderer::Texture& sourceTexture, const PerFrameC
         }
 
         // set pixel shader
-        Renderer::Shader* blurShader;
+        std::shared_ptr<Renderer::Shader> blurShader;
         if ((pass % 2) == 0)
         {
-            blurShader = &m_blur1Shader;
+            blurShader = m_blur1Shader.lock();
         }
         else
         {
-            blurShader = &m_blur2Shader;
+            blurShader = m_blur2Shader.lock();
         }
+        if (!blurShader)
+        {
+            m_blurFramebuffer.RemoveColorAttachment(0, 0);
+            return;
+        }
+
         blurShader->Bind();
         blurShader->SetUniformInt("texture_sampler", 0);
+
+        // Render straight into the blur texture. Drawing into a shared texture
+        // and copying the result out after each pass costs tile-based GPUs an
+        // extra flush and copy per pass. SetAttachment() doesn't replace an
+        // existing attachment, so remove the previous pass' texture first.
+        if (!m_blurAttachments[pass] || m_blurAttachments[pass]->Texture() != m_blurTextures[pass])
+        {
+            m_blurAttachments[pass] = std::make_shared<Renderer::TextureAttachment>(Renderer::TextureAttachment::AttachmentType::Color, 0, 0);
+            m_blurAttachments[pass]->Texture(m_blurTextures[pass]);
+        }
+        m_blurFramebuffer.RemoveColorAttachment(0, 0);
+        m_blurFramebuffer.SetAttachment(0, 0, m_blurAttachments[pass]);
 
         glViewport(0, 0, m_blurTextures[pass]->Width(), m_blurTextures[pass]->Height());
 
@@ -205,10 +235,10 @@ void BlurTexture::Update(const Renderer::Texture& sourceTexture, const PerFrameC
             //float4 _c2; // d1..d4
             //float4 _c3; // scale, bias, w_div, offset in source pixels
             //-------------------------------------
-            m_blur1Shader.SetUniformFloat4("_c0", {srcWidth, srcHeight, 1.0f / srcWidth, 1.0f / srcHeight});
-            m_blur1Shader.SetUniformFloat4("_c1", {w1, w2, w3, w4});
-            m_blur1Shader.SetUniformFloat4("_c2", {d1, d2, d3, d4});
-            m_blur1Shader.SetUniformFloat4("_c3", {scaleNow, biasNow, w_div, pass == 0 ? 0.0f : 1.0f});
+            blurShader->SetUniformFloat4("_c0", {srcWidth, srcHeight, 1.0f / srcWidth, 1.0f / srcHeight});
+            blurShader->SetUniformFloat4("_c1", {w1, w2, w3, w4});
+            blurShader->SetUniformFloat4("_c2", {d1, d2, d3, d4});
+            blurShader->SetUniformFloat4("_c3", {scaleNow, biasNow, w_div, pass == 0 ? 0.0f : 1.0f});
         }
         else
         {
@@ -224,33 +254,31 @@ void BlurTexture::Update(const Renderer::Texture& sourceTexture, const PerFrameC
             //float4 _c5; // w1,w2,d1,d2
             //float4 _c6; // w_div, edge_darken_c1, edge_darken_c2, edge_darken_c3
             //-------------------------------------
-            m_blur2Shader.SetUniformFloat4("_c0", {srcWidth, srcHeight, 1.0f / srcWidth, 1.0f / srcHeight});
-            m_blur2Shader.SetUniformFloat4("_c5", {w1, w2, d1, d2});
+            blurShader->SetUniformFloat4("_c0", {srcWidth, srcHeight, 1.0f / srcWidth, 1.0f / srcHeight});
+            blurShader->SetUniformFloat4("_c5", {w1, w2, d1, d2});
             // note: only do this first time; if you do it many times,
             // then the super-blurred levels will have big black lines along the top & left sides.
             if (pass == 1)
             {
                 // Darken edges
-                m_blur2Shader.SetUniformFloat4("_c6", {w_div, (1 - blur1EdgeDarken), blur1EdgeDarken, 5.0f});
+                blurShader->SetUniformFloat4("_c6", {w_div, (1 - blur1EdgeDarken), blur1EdgeDarken, 5.0f});
             }
             else
             {
                 // Don't darken
-                m_blur2Shader.SetUniformFloat4("_c6", {w_div, 1.0f, 0.0f, 5.0f});
+                blurShader->SetUniformFloat4("_c6", {w_div, 1.0f, 0.0f, 5.0f});
             }
         }
 
         // Draw fullscreen quad
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-
-        // Save to blur texture
-        m_blurTextures[pass]->Bind(0);
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, m_blurTextures[pass]->Width(), m_blurTextures[pass]->Height());
-        m_blurTextures[pass]->Unbind(0);
+        m_blurMesh.Draw();
     }
 
-    glBindVertexArray(0);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    // Detach the last blur texture, so it can be sampled without a feedback loop.
+    m_blurFramebuffer.RemoveColorAttachment(0, 0);
+
+    Renderer::Mesh::Unbind();
+    Renderer::BlendMode::Set(false, Renderer::BlendMode::Function::SourceAlpha, Renderer::BlendMode::Function::OneMinusSourceAlpha);
 
     // Bind previous framebuffer and reset viewport size
     glBindFramebuffer(GL_READ_FRAMEBUFFER, origReadFramebuffer);
@@ -324,11 +352,17 @@ void BlurTexture::AllocateTextures(const Renderer::Texture& sourceTexture)
         width > 0 &&
         height > 0 &&
         width == m_sourceTextureWidth &&
-        height == m_sourceTextureHeight)
+        height == m_sourceTextureHeight &&
+        m_colorFormat == m_textureColorFormat)
     {
-        // Size unchanged, return.
+        // Size and format unchanged, return.
         return;
     }
+
+    // The blur textures have no alpha channel. With the default format, they keep the 8-bit RGB
+    // format, otherwise they use the format of the main image.
+    const bool isDefaultFormat = m_colorFormat == Renderer::ColorFormat();
+    m_textureColorFormat = m_colorFormat;
 
     for (size_t i = 0; i < m_blurTextures.size(); i++)
     {
@@ -360,7 +394,15 @@ void BlurTexture::AllocateTextures(const Renderer::Texture& sourceTexture)
         }
 
         // This will automatically replace any old texture.
-        m_blurTextures[i] = std::make_shared<Renderer::Texture>(textureName, width2, height2, false);
+        if (isDefaultFormat)
+        {
+            m_blurTextures[i] = std::make_shared<Renderer::Texture>(textureName, width2, height2, false);
+        }
+        else
+        {
+            m_blurTextures[i] = std::make_shared<Renderer::Texture>(textureName, GL_TEXTURE_2D, width2, height2, 0,
+                                                                    m_colorFormat.internalFormat, m_colorFormat.format, m_colorFormat.type, false);
+        }
     }
 
     m_sourceTextureWidth = sourceTexture.Width();

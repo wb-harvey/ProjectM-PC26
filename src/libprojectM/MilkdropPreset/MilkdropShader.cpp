@@ -1,6 +1,5 @@
 #include "MilkdropShader.hpp"
 
-#include "PerFrameContext.hpp"
 #include "PresetState.hpp"
 #include "ShadertoyCode.hpp"
 #include "Utils.hpp"
@@ -9,6 +8,7 @@
 
 #include <GLSLGenerator.h>
 #include <HLSLParser.h>
+#include <Logging.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
@@ -27,6 +27,8 @@ namespace MilkdropPreset {
 using libprojectM::MilkdropPreset::MilkdropStaticShaders;
 
 static auto floatRand = []() { return static_cast<float>(rand() % 7381) / 7380.0f; };
+
+static const std::regex texSizeDeclaration("float4\\s+texsize_.*");
 
 MilkdropShader::MilkdropShader(ShaderType type)
     : m_type(type)
@@ -68,7 +70,7 @@ void MilkdropShader::LoadCode(const std::string& presetShaderCode)
     }
 
     GetReferencedSamplers(m_preprocessedCode);
-    PreprocessPresetShader(m_preprocessedCode);
+    PreprocessPresetShader(m_preprocessedCode, m_type);
 }
 
 void MilkdropShader::LoadTexturesAndCompile(PresetState& presetState)
@@ -173,10 +175,10 @@ void MilkdropShader::LoadTexturesAndCompile(PresetState& presetState)
             {
                 if (presetState.randomTextureDescriptors.find(randomSlot) != presetState.randomTextureDescriptors.end())
                 {
-                    // Use the existing texture, but under the name used in this shader: it can be "rand00" in one
-                    // shader and "rand00_prefix" in the other.
-                    auto const& existing = presetState.randomTextureDescriptors.at(randomSlot);
-                    m_textureSamplerDescriptors.emplace_back(existing.Texture(), existing.Sampler(), name, name);
+                    // Use the texture already assigned to this slot, but with the sampler name used in this shader.
+                    // The other shader might have used it with a different prefix, e.g. "rand00" and "rand00_smalltiled".
+                    const auto& slotDescriptor = presetState.randomTextureDescriptors.at(randomSlot);
+                    m_textureSamplerDescriptors.emplace_back(slotDescriptor.Texture(), slotDescriptor.Sampler(), name, name);
                     continue;
                 }
 
@@ -444,12 +446,21 @@ auto MilkdropShader::Shader() -> Renderer::Shader&
     return m_shader;
 }
 
-void MilkdropShader::PreprocessPresetShader(std::string& program)
+void MilkdropShader::PreprocessPresetShader(std::string& program, ShaderType type)
 {
+    std::string shaderTypeString = "composite";
+    if (type == ShaderType::WarpShader)
+    {
+        shaderTypeString = "warp";
+    }
+    else if (type == ShaderType::BufferShader)
+    {
+        shaderTypeString = "buffer";
+    }
 
     if (program.length() <= 0)
     {
-        throw Renderer::ShaderException("Preset shader is declared, but empty.");
+        throw Renderer::ShaderException("[MilkdropShader] Preset " + shaderTypeString + " shader is declared, but empty.");
     }
 
     size_t found;
@@ -464,9 +475,17 @@ void MilkdropShader::PreprocessPresetShader(std::string& program)
     {
         auto const startPos = stripped.rfind('=', found);
         auto const endPos = stripped.find('}', found);
-        if (startPos == std::string::npos || endPos == std::string::npos)
+        if (endPos == std::string::npos)
         {
+            // No closing brace.
             break;
+        }
+
+        // Only remove the block if it is assigned to something, so unrelated code is never removed.
+        if (startPos == std::string::npos || stripped.find_first_not_of(" \t\r\n", startPos + 1) != found)
+        {
+            found = stripped.find("sampler_state", found + 1);
+            continue;
         }
 
         stripped.erase(startPos, endPos + 1 - startPos);
@@ -480,7 +499,7 @@ void MilkdropShader::PreprocessPresetShader(std::string& program)
     found = stripped.find("shader_body");
     if (found != std::string::npos)
     {
-        if (m_type == ShaderType::WarpShader)
+        if (type == ShaderType::WarpShader)
         {
             program.replace(int(found), 11, R"(
 void PS(float4 _vDiffuse : COLOR,
@@ -502,7 +521,8 @@ void PS(float4 _vDiffuse : COLOR,
     }
     else
     {
-        throw Renderer::ShaderException("Preset shader is missing \"shader_body\" entry point.");
+        LOG_DEBUG("[MilkdropShader] Failed " + shaderTypeString + " shader code:\n" + program);
+        throw Renderer::ShaderException("[MilkdropShader] Preset " + shaderTypeString + " shader is missing \"shader_body\" entry point.");
     }
 
     // replace the "{" immediately following shader_body with some variable declarations
@@ -510,7 +530,7 @@ void PS(float4 _vDiffuse : COLOR,
     if (found != std::string::npos)
     {
         std::string progMain = "{\nfloat3 ret = 0;\n";
-        if (m_type == ShaderType::BufferShader)
+        if (type == ShaderType::BufferShader)
         {
             // Not macros as in the other shaders: functions in the common code can use these names for their parameters.
             progMain.append("float ret_a = 1.0;\n"
@@ -521,7 +541,7 @@ void PS(float4 _vDiffuse : COLOR,
                             "float ang = atan2(_polar.y, _polar.x);\n"
                             "if (ang < 0.0) ang += M_PI_2;\n");
         }
-        if (m_type == ShaderType::WarpShader)
+        if (type == ShaderType::WarpShader)
         {
             progMain.append("_mv_tex_coords.xy = _uv.xy;\n");
         }
@@ -529,21 +549,23 @@ void PS(float4 _vDiffuse : COLOR,
     }
     else
     {
-        throw Renderer::ShaderException("Preset shader has no opening braces.");
+        LOG_DEBUG("[MilkdropShader] Failed " + shaderTypeString + " shader code:\n" + program);
+        throw Renderer::ShaderException("[MilkdropShader] Preset " + shaderTypeString + " shader has no opening braces.");
     }
 
     // replace "}" with return statement (this can probably be optimized for the GLSL conversion...)
     found = program.rfind('}');
     if (found != std::string::npos)
     {
-        program.replace(int(found), 1, m_type == ShaderType::BufferShader ? "_return_value = float4(ret.xyz, ret_a);\n"
+        program.replace(int(found), 1, type == ShaderType::BufferShader ? "_return_value = float4(ret.xyz, ret_a);\n"
                                                                             "}\n"
                                                                           : "_return_value = float4(ret.xyz, _vDiffuse.w);\n"
                                                                             "}\n");
     }
     else
     {
-        throw Renderer::ShaderException("Preset shader has no closing brace.");
+        LOG_DEBUG("[MilkdropShader] Failed " + shaderTypeString + " shader code:\n" + program);
+        throw Renderer::ShaderException("[MilkdropShader] Preset " + shaderTypeString + " shader has no closing brace.");
     }
 
     // Find matching closing brace and cut off excess text after shader's main function
@@ -600,14 +622,14 @@ void PS(float4 _vDiffuse : COLOR,
     // to unwrap the packed 4-element uniforms into single values.
     fullSource.append(MilkdropStaticShaders::Get()->GetPresetShaderHeader());
 
-    if (m_type == ShaderType::WarpShader)
+    if (type == ShaderType::WarpShader)
     {
         fullSource.append("#define rad _rad_ang.x\n"
                           "#define ang _rad_ang.y\n"
                           "#define uv _uv.xy\n"
                           "#define uv_orig _uv.zw\n");
     }
-    else if (m_type == ShaderType::BufferShader)
+    else if (type == ShaderType::BufferShader)
     {
         fullSource.append(ShadertoyCode::Values());
         fullSource.append("#define hue_shader _vDiffuse.xyz\n");
@@ -644,6 +666,14 @@ void PS(float4 _vDiffuse : COLOR,
               (m_type == ShaderType::BufferShader ? "_color" : "float4(_color.xyz, _vDiffuse.w)") + ";\n}\n";
 }
 
+void MilkdropShader::RemoveSamplerAndTexSizeDeclarations(std::string& program)
+{
+    // The words can also be part of a comment.
+    program = Utils::StripComments(program);
+    RemoveSamplerDeclarations(program);
+    Utils::EraseRegexMatches(program, "float4", texSizeDeclaration);
+}
+
 void MilkdropShader::GetReferencedSamplers(const std::string& program)
 {
     // Look up samplers referenced in the shader program
@@ -652,8 +682,22 @@ void MilkdropShader::GetReferencedSamplers(const std::string& program)
     // "main" should always be present.
     m_samplerNames.insert("main");
 
+    // Samplers can also be named via macros, e.g. "#define base main" and "tex2D(base, uv)", which the HLSL
+    // preprocessor turns into "sampler_fw_main". Search the macro-expanded code as well, so these are declared.
+    std::string searchCode = program;
+    {
+        M4::Allocator allocator;
+        M4::HLSLTree tree(&allocator);
+        M4::HLSLParser parser(&allocator, &tree);
+        std::string expandedCode;
+        if (parser.ApplyPreprocessor("", program.c_str(), program.size(), expandedCode))
+        {
+            searchCode.append("\n").append(expandedCode);
+        }
+    }
+
     // Strip comments so that commented-out sampler/texsize declarations are not matched.
-    std::string const stripped = Utils::StripComments(program);
+    std::string const stripped = Utils::StripComments(searchCode);
 
     static constexpr auto identifierCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
 
@@ -685,33 +729,9 @@ void MilkdropShader::GetReferencedSamplers(const std::string& program)
     }
 
     // MilkDrop also accepts samplers without the "sampler_" prefix. The whole name is the name of the texture then.
-    // Several names can follow, and each one can be a macro with the real name as its value.
-    static const std::regex samplerList("\\bsampler(2D|3D)?\\s+([A-Za-z_]\\w*(\\s*,\\s*[A-Za-z_]\\w*)*)\\s*(?=[;=])", std::regex::optimize);
-    static const std::regex nameMacro("#[ \\t]*define[ \\t]+([A-Za-z_]\\w*)[ \\t]+([A-Za-z_]\\w*)[ \\t\\r]*(?=\\n|$)", std::regex::optimize);
-    static const std::regex identifier("\\w+", std::regex::optimize);
-    std::map<std::string, std::string> macros;
-    for (std::sregex_iterator match(stripped.begin(), stripped.end(), nameMacro); match != std::sregex_iterator(); ++match)
-    {
-        macros[(*match)[1].str()] = (*match)[2].str();
-    }
-    m_plainSamplerNames.clear();
-    for (std::sregex_iterator match(stripped.begin(), stripped.end(), samplerList); match != std::sregex_iterator(); ++match)
-    {
-        std::string const names = (*match)[2].str();
-        for (std::sregex_iterator name(names.begin(), names.end(), identifier); name != std::sregex_iterator(); ++name)
-        {
-            std::string sampler = name->str();
-            for (int level = 0; level < 10 && macros.count(sampler) != 0; ++level)
-            {
-                sampler = macros[sampler];
-            }
-            if (sampler.compare(0, 8, "sampler_") != 0 && sampler != "main")
-            {
-                m_plainSamplerNames.insert(sampler);
-                m_samplerNames.insert(sampler);
-            }
-        }
-    }
+    m_plainSamplerNames = FindUnprefixedSamplers(stripped);
+    m_plainSamplerNames.erase("main");
+    m_samplerNames.insert(m_plainSamplerNames.begin(), m_plainSamplerNames.end());
 
     // Also search for texsize usage, some presets don't reference the sampler.
     found = stripped.find("texsize_", 0);
@@ -869,18 +889,11 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
     std::string sourcePreprocessed;
     if (!parser.ApplyPreprocessor("", joinedLines.c_str(), joinedLines.size(), sourcePreprocessed))
     {
-        throw Renderer::ShaderException("Error translating HLSL " + shaderTypeString + " shader: Preprocessing failed.\nSource:\n" + program);
+        LOG_DEBUG("[MilkdropShader] Failed " + shaderTypeString + " shader code:\n" + program);
+        throw Renderer::ShaderException("Error translating HLSL " + shaderTypeString + " shader: Preprocessing failed.");
     }
 
-    // Remove previous shader declarations
-    RemoveSamplerDeclarations(sourcePreprocessed);
-    std::smatch matches;
-
-    // Remove previous texsize declarations
-    while (std::regex_search(sourcePreprocessed, matches, std::regex("float4\\s+texsize_.*")))
-    {
-        sourcePreprocessed.replace(matches.position(), matches.length(), "");
-    }
+    RemoveSamplerAndTexSizeDeclarations(sourcePreprocessed);
 
     // Add the missing prefix to all other samplers.
     for (const auto& name : m_plainSamplerNames)
@@ -926,20 +939,22 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
         }
         sourcePreprocessed.insert(0, newLines);
     };
-    for (const auto& texSizeDeclaration : texSizeDeclarations)
+    for (const auto& texSizeLine : texSizeDeclarations)
     {
-        insertOnTop(texSizeDeclaration);
+        insertOnTop(texSizeLine);
     }
-    for (const auto& samplerDeclaration : samplerDeclarations)
+    for (const auto& shaderSamplerDeclaration : samplerDeclarations)
     {
-        insertOnTop(samplerDeclaration);
+        insertOnTop(shaderSamplerDeclaration);
     }
 
     // Transpile from HLSL (aka preset shader aka DirectX shader) to GLSL (aka OpenGL shader lang)
     // First, parse HLSL into a tree
     if (!parser.Parse("", sourcePreprocessed.c_str(), sourcePreprocessed.size()))
     {
-        throw Renderer::ShaderException("Error translating HLSL " + shaderTypeString + " shader: HLSL parsing failed.\nSource:\n" + sourcePreprocessed);
+        LOG_DEBUG("[MilkdropShader] Failed " + shaderTypeString + " shader code:\n" + program);
+        LOG_DEBUG("[MilkdropShader] Failed preprocessed " + shaderTypeString + " shader code:\n" + sourcePreprocessed);
+        throw Renderer::ShaderException("[MilkdropShader] Error translating HLSL " + shaderTypeString + " shader: HLSL parsing failed.");
     }
 
     // Then generate GLSL from the resulting parser tree
@@ -947,19 +962,48 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
                             MilkdropStaticShaders::Get()->GetGlslGeneratorVersion(),
                             "PS", M4::GLSLGenerator::Options(M4::GLSLGenerator::Flag_AlternateNanPropagation)))
     {
-        throw Renderer::ShaderException("Error translating HLSL " + shaderTypeString + " shader: GLSL generating failed.\nSource:\n" + sourcePreprocessed);
+        LOG_DEBUG("[MilkdropShader] Failed " + shaderTypeString + " shader code:\n" + program);
+        LOG_DEBUG("[MilkdropShader] Failed preprocessed " + shaderTypeString + " shader code:\n" + sourcePreprocessed);
+        throw Renderer::ShaderException("[MilkdropShader] Error translating HLSL " + shaderTypeString + " shader: GLSL generating failed.\nSource:\n" + sourcePreprocessed);
     }
+
+    LOG_TRACE("[MilkdropShader] Transpiled GLSL " + shaderTypeString + " shader code:\n" + std::string(generator.GetResult()));
 
     // Now we have GLSL source for the preset shader program (hopefully it's valid!)
     // Compile the preset shader fragment shader with the standard vertex shader and cross our fingers.
-    if (m_type == ShaderType::WarpShader)
+    const auto& vertexShader = m_type == ShaderType::WarpShader
+                                   ? MilkdropStaticShaders::Get()->GetPresetWarpVertexShader()
+                                   : MilkdropStaticShaders::Get()->GetPresetCompVertexShader();
+    std::string glsl = generator.GetResult();
+    try
     {
-        m_shader.CompileProgram(MilkdropStaticShaders::Get()->GetPresetWarpVertexShader(), generator.GetResult());
+        m_shader.CompileProgram(vertexShader, glsl);
     }
-    else
+    catch (const Renderer::ShaderException&)
     {
-        m_shader.CompileProgram(MilkdropStaticShaders::Get()->GetPresetCompVertexShader(), generator.GetResult());
+        // Some PowerVR drivers refuse a shader with hundreds of NaN-safe multiplies when each one is a branch, and
+        // only say "Compile failed.". Written as one select, the result is the same for every input, but some
+        // drivers compile that more slowly, so it is only tried after the driver has refused the branch.
+        if (!UseSelectForAltMult(glsl))
+        {
+            throw;
+        }
+        m_shader.CompileProgram(vertexShader, glsl);
     }
+}
+
+auto MilkdropShader::UseSelectForAltMult(std::string& glsl) -> bool
+{
+    static const std::string branch = "if (x == 0.0 || y == 0.0) { return 0.0; } else { return (x * y); }";
+    static const std::string select = "return (x == 0.0 || y == 0.0) ? 0.0 : (x * y);";
+
+    bool replaced = false;
+    for (auto pos = glsl.find(branch); pos != std::string::npos; pos = glsl.find(branch, pos + select.size()))
+    {
+        glsl.replace(pos, branch.size(), select);
+        replaced = true;
+    }
+    return replaced;
 }
 
 void MilkdropShader::UpdateMaxBlurLevel(BlurTexture::BlurLevel requestedLevel)
@@ -986,6 +1030,38 @@ void MilkdropShader::UpdateMaxBlurLevel(BlurTexture::BlurLevel requestedLevel)
     {
         m_samplerNames.insert("blur1");
     }
+}
+
+auto MilkdropShader::FindUnprefixedSamplers(const std::string& code) -> std::set<std::string>
+{
+    // Several names can follow, and each one can be a macro with the real name as its value.
+    static const std::regex samplerList("\\bsampler(2D|3D)?\\s+([A-Za-z_]\\w*(\\s*,\\s*[A-Za-z_]\\w*)*)\\s*(?=[;=])", std::regex::optimize);
+    static const std::regex nameMacro("#[ \\t]*define[ \\t]+([A-Za-z_]\\w*)[ \\t]+([A-Za-z_]\\w*)[ \\t\\r]*(?=\\n|$)", std::regex::optimize);
+    static const std::regex identifier("\\w+", std::regex::optimize);
+    std::set<std::string> unprefixedNames;
+    std::map<std::string, std::string> macros;
+    for (std::sregex_iterator match(code.begin(), code.end(), nameMacro); match != std::sregex_iterator(); ++match)
+    {
+        macros[(*match)[1].str()] = (*match)[2].str();
+    }
+    for (std::sregex_iterator match(code.begin(), code.end(), samplerList); match != std::sregex_iterator(); ++match)
+    {
+        std::string const names = (*match)[2].str();
+        for (std::sregex_iterator name(names.begin(), names.end(), identifier); name != std::sregex_iterator(); ++name)
+        {
+            std::string sampler = name->str();
+            for (int level = 0; level < 10 && macros.count(sampler) != 0; ++level)
+            {
+                sampler = macros[sampler];
+            }
+            if (sampler.compare(0, 8, "sampler_") != 0)
+            {
+                unprefixedNames.insert(sampler);
+            }
+        }
+    }
+
+    return unprefixedNames;
 }
 
 } // namespace MilkdropPreset

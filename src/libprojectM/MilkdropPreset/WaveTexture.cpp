@@ -12,7 +12,7 @@ void WaveTexture::Require()
         return;
     }
 
-    m_texture = std::make_shared<Renderer::Texture>("wave", Audio::WaveformSamples, 2,
+    m_texture = std::make_shared<Renderer::Texture>("wave", GL_TEXTURE_2D, Audio::WaveformSamples, 2, 0,
                                                     GL_R16F, GL_RED, GL_FLOAT, false);
     m_sampler = std::make_shared<Renderer::Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR);
 

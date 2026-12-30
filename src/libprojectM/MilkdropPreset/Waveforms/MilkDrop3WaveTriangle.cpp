@@ -34,8 +34,8 @@ void MilkDrop3WaveTriangle::GenerateVertices(const PresetState& presetState,
         float const sideCosine = cosf(angle - sideCenter);
         float const radius = (sideCosine * m_pcmDataR[sample] + 0.7f + m_mysteryWaveParam) / (2.0f * sideCosine);
 
-        m_wave1Vertices[sample].x = radius * cosf(angle + rotation) * m_aspectY + m_waveX;
-        m_wave1Vertices[sample].y = radius * sinf(angle + rotation) * m_aspectX + m_waveY;
+        m_wave1Vertices[sample] = Renderer::Point(radius * cosf(angle + rotation) * m_aspectY + m_waveX,
+                                                  radius * sinf(angle + rotation) * m_aspectX + m_waveY);
     }
 }
 

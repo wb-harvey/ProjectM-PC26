@@ -12,14 +12,14 @@ namespace MilkdropPreset {
 class MilkdropPresetLoadException : public std::exception
 {
 public:
-    inline MilkdropPresetLoadException(std::string message)
+    MilkdropPresetLoadException(std::string message)
         : m_message(std::move(message))
     {
     }
 
     virtual ~MilkdropPresetLoadException() = default;
 
-    auto what() const noexcept -> const char* override
+    const char* what() const noexcept override
     {
         return m_message.c_str();
     }

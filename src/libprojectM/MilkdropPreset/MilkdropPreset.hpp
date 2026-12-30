@@ -28,7 +28,6 @@
 #include "CustomShape.hpp"
 #include "CustomWaveform.hpp"
 #include "DarkenCenter.hpp"
-#include "Filters.hpp"
 #include "FinalComposite.hpp"
 #include "MotionVectors.hpp"
 #include "PerFrameContext.hpp"
@@ -41,17 +40,16 @@
 #include <Renderer/CopyTexture.hpp>
 #include <Renderer/Framebuffer.hpp>
 
-#include <cassert>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace libprojectM {
+class PresetFileParser;
+
 namespace MilkdropPreset {
 
 class Factory;
-class PresetFileParser;
 
 class MilkdropPreset : public ::libprojectM::Preset
 {
@@ -89,6 +87,8 @@ public:
 
     void DrawInitialImage(const std::shared_ptr<Renderer::Texture>& image, const Renderer::RenderContext& renderContext) override;
 
+    void BindFramebuffer() override;
+
 private:
     friend class DoublePreset; // Draws the parts of two presets in turn.
 
@@ -106,6 +106,13 @@ private:
      * @brief Compiles the warp and composite shaders.
      */
     void LoadShaderCode();
+
+    /**
+     * @brief Sets the texture format of the main images, the flip texture and the blur textures.
+     * Reallocates the textures if the format differs from the current one.
+     * @param colorFormat The format to use.
+     */
+    void UpdateColorFormat(const Renderer::ColorFormat& colorFormat);
 
     auto ParseFilename(const std::string& filename) -> std::string;
 

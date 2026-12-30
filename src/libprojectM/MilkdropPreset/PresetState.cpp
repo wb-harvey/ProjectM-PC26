@@ -3,6 +3,8 @@
 #include "MilkdropStaticShaders.hpp"
 #include "PresetFileParser.hpp"
 
+#include <Renderer/ShaderCache.hpp>
+
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <random>
@@ -35,12 +37,6 @@ void PresetState::UpdateAudioTextures()
 PresetState::PresetState()
     : globalMemory(projectm_eval_memory_buffer_create())
 {
-    auto staticShaders = libprojectM::MilkdropPreset::MilkdropStaticShaders::Get();
-    untexturedShader.CompileProgram(staticShaders->GetUntexturedDrawVertexShader(),
-                                    staticShaders->GetUntexturedDrawFragmentShader());
-    texturedShader.CompileProgram(staticShaders->GetTexturedDrawVertexShader(),
-                                  staticShaders->GetTexturedDrawFragmentShader());
-
     std::random_device randomDevice;
     std::mt19937 randomGenerator(randomDevice());
     std::uniform_int_distribution<> distrib(0, std::numeric_limits<int>::max());
@@ -162,34 +158,34 @@ void PresetState::Initialize(PresetFileParser& parsedFile)
     }
 
     // Code:
-    perFrameInitCode = parsedFile.GetExpressionCode("per_frame_init_");
-    perFrameCode = parsedFile.GetExpressionCode("per_frame_");
-    perPixelCode = parsedFile.GetExpressionCode("per_pixel_");
+    perFrameInitCode = parsedFile.GetEquationCode("per_frame_init_");
+    perFrameCode = parsedFile.GetEquationCode("per_frame_");
+    perPixelCode = parsedFile.GetEquationCode("per_pixel_");
 
     // Custom waveform code:
     for (int i = 0; i < CustomWaveformCount; i++)
     {
         std::string const wavePrefix = "wave_" + std::to_string(i) + "_";
-        customWaveInitCode[i] = parsedFile.GetExpressionCode(wavePrefix + "init");
-        customWavePerFrameCode[i] = parsedFile.GetExpressionCode(wavePrefix + "per_frame");
-        customWavePerPointCode[i] = parsedFile.GetExpressionCode(wavePrefix + "per_point");
+        customWaveInitCode[i] = parsedFile.GetEquationCode(wavePrefix + "init");
+        customWavePerFrameCode[i] = parsedFile.GetEquationCode(wavePrefix + "per_frame");
+        customWavePerPointCode[i] = parsedFile.GetEquationCode(wavePrefix + "per_point");
     }
 
     // Custom shape code:
     for (int i = 0; i < CustomShapeCount; i++)
     {
         std::string const shapePrefix = "shape_" + std::to_string(i) + "_";
-        customShapeInitCode[i] = parsedFile.GetExpressionCode(shapePrefix + "init");
-        customShapePerFrameCode[i] = parsedFile.GetExpressionCode(shapePrefix + "per_frame");
+        customShapeInitCode[i] = parsedFile.GetEquationCode(shapePrefix + "init");
+        customShapePerFrameCode[i] = parsedFile.GetEquationCode(shapePrefix + "per_frame");
     }
 
     // Some presets use the names of the audio variables for their own values.
-    ownAudioNames = AudioVariables::FindAssigned(perFrameInitCode) | AudioVariables::FindAssigned(perFrameCode) | AudioVariables::FindAssigned(perPixelCode);
+    ownAudioNames = AudioVariables::FindAssigned(perFrameInitCode.Code()) | AudioVariables::FindAssigned(perFrameCode.Code()) | AudioVariables::FindAssigned(perPixelCode.Code());
     for (auto const* codes : {&customWaveInitCode, &customWavePerFrameCode, &customWavePerPointCode, &customShapeInitCode, &customShapePerFrameCode})
     {
         for (auto const& code : *codes)
         {
-            ownAudioNames |= AudioVariables::FindAssigned(code);
+            ownAudioNames |= AudioVariables::FindAssigned(code.Code());
         }
     }
 
@@ -215,12 +211,37 @@ auto PresetState::BlackTexture() -> std::shared_ptr<Renderer::Texture>
     if (!m_blackTexture)
     {
         static constexpr unsigned char black[4]{0, 0, 0, 255};
-        m_blackTexture = std::make_shared<Renderer::Texture>("black", 1, 1, GL_RGBA, GL_RGBA, GL_UNSIGNED_BYTE, false);
+        m_blackTexture = std::make_shared<Renderer::Texture>("black", GL_TEXTURE_2D, 1, 1, 0, GL_RGBA, GL_RGBA, GL_UNSIGNED_BYTE, false);
         m_blackTexture->Bind(0);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<const void*>(black));
         m_blackTexture->Unbind(0);
     }
     return m_blackTexture;
+}
+
+void PresetState::LoadShaders()
+{
+    auto staticShaders = libprojectM::MilkdropPreset::MilkdropStaticShaders::Get();
+
+    auto untexturedShaderShared = renderContext.shaderCache->Get("milkdrop_generic_untextured");
+    if (!untexturedShaderShared)
+    {
+        untexturedShaderShared = std::make_shared<Renderer::Shader>();
+        untexturedShaderShared->CompileProgram(staticShaders->GetUntexturedDrawVertexShader(),
+                                        staticShaders->GetUntexturedDrawFragmentShader());
+        renderContext.shaderCache->Insert("milkdrop_generic_untextured", untexturedShaderShared);
+    }
+    untexturedShader = untexturedShaderShared;
+
+    auto texturedShaderShared = renderContext.shaderCache->Get("milkdrop_generic_textured");
+    if (!texturedShaderShared)
+    {
+        texturedShaderShared = std::make_shared<Renderer::Shader>();
+        texturedShaderShared->CompileProgram(staticShaders->GetTexturedDrawVertexShader(),
+                                      staticShaders->GetTexturedDrawFragmentShader());
+        renderContext.shaderCache->Insert("milkdrop_generic_textured", texturedShaderShared);
+    }
+    texturedShader = texturedShaderShared;
 }
 
 } // namespace MilkdropPreset

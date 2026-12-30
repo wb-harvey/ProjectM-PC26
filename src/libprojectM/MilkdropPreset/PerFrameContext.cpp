@@ -1,11 +1,9 @@
 #include "PerFrameContext.hpp"
 
-#include "EquationCode.hpp"
+#include "EquationCompiler.hpp"
 
 
-#ifdef MILKDROP_PRESET_DEBUG
-#include <iostream>
-#endif
+#include <Logging.hpp>
 
 #define REG_VAR(var) \
     var = projectm_eval_context_register_variable(perFrameCodeContext, #var);
@@ -137,31 +135,43 @@ void PerFrameContext::FindClockVariables(const PresetState& state)
 {
     for (size_t index = 0; index < ClockVariableCount; index++)
     {
-        usesClock[index] = !SystemClock::IsAssigned(state.perFrameInitCode, clockVariableNames[index]) &&
-                           !SystemClock::IsAssigned(state.perFrameCode, clockVariableNames[index]);
+        usesClock[index] = !SystemClock::IsAssigned(state.perFrameInitCode.Code(), clockVariableNames[index]) &&
+                           !SystemClock::IsAssigned(state.perFrameCode.Code(), clockVariableNames[index]);
     }
 }
 
 void PerFrameContext::EvaluateInitCode(PresetState& state)
 {
-    if (state.perFrameInitCode.empty())
+    if (state.perFrameInitCode.Empty())
     {
         return;
     }
 
-    auto* initCode = EquationCode::Compile(perFrameCodeContext, state.perFrameInitCode.c_str());
+    auto* initCode = EquationCompiler::Compile(perFrameCodeContext, state.perFrameInitCode.Code().c_str());
     if (initCode == nullptr)
     {
-#ifdef MILKDROP_PRESET_DEBUG
+        std::string error;
         int line;
         int col;
         auto* errmsg = projectm_eval_get_error(perFrameCodeContext, &line, &col);
         if (errmsg)
         {
-            std::cerr << "[Preset] Could not compile per-frame INIT code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
+            error = "[PerFrameContext] Could not compile per-frame INIT code: ";
+            error += errmsg;
+            error += state.perFrameInitCode.FormatPresetLocation(line, col);
         }
-#endif
-        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        else
+        {
+            error = "[PerFrameContext] Could not compile per-frame init code.";
+        }
+        LOG_DEBUG("[PerFrameContext] Failed per-frame INIT code:\n" + state.perFrameInitCode.Code());
+        // Like Milkdrop, only this code block is disabled, the preset is still used.
+        LOG_WARN(error);
+        for (int q = 0; q < QVarCount; q++)
+        {
+            q_values_after_init_code[q] = 0;
+            state.frameQVariables[q] = 0;
+        }
         return;
     }
 
@@ -277,26 +287,34 @@ void PerFrameContext::LoadStateVariables(PresetState& state)
     }
 }
 
-void PerFrameContext::CompilePerFrameCode(const std::string& perFrameCode)
+void PerFrameContext::CompilePerFrameCode(const EquationCode& perFrameCode)
 {
-    if (perFrameCode.empty())
+    if (perFrameCode.Empty())
     {
         return;
     }
 
-    perFrameCodeHandle = EquationCode::Compile(perFrameCodeContext, perFrameCode.c_str());
+    perFrameCodeHandle = EquationCompiler::Compile(perFrameCodeContext, perFrameCode.Code().c_str());
     if (perFrameCodeHandle == nullptr)
     {
-#ifdef MILKDROP_PRESET_DEBUG
+        std::string error;
         int line;
         int col;
         auto* errmsg = projectm_eval_get_error(perFrameCodeContext, &line, &col);
         if (errmsg)
         {
-            std::cerr << "[Preset] Could not compile per-frame code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
+            error = "[PerFrameContext] Could not compile per-frame code: ";
+            error += errmsg;
+            error += perFrameCode.FormatPresetLocation(line, col);
         }
-#endif
-        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        else
+        {
+            error = "[PerFrameContext] Could not compile per-frame code.";
+        }
+        LOG_DEBUG("[PerFrameContext] Failed per-frame code:\n" + perFrameCode.Code());
+        // Like Milkdrop, only this code block is disabled, the preset is still used.
+        LOG_WARN(error);
+        return;
     }
 }
 

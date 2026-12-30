@@ -1,13 +1,12 @@
 #include "ShapePerFrameContext.hpp"
 
-#include "EquationCode.hpp"
+#include "EquationCompiler.hpp"
 
 #include "CustomShape.hpp"
 #include "PerFrameContext.hpp"
+#include "MilkdropPresetExceptions.hpp"
 
-#ifdef MILKDROP_PRESET_DEBUG
-#include <iostream>
-#endif
+#include <Logging.hpp>
 
 #define REG_VAR(var) \
     var = projectm_eval_context_register_variable(perFrameCodeContext, #var);
@@ -139,27 +138,40 @@ void ShapePerFrameContext::LoadStateVariables(const PresetState& state,
     *border_a = static_cast<double>(shape.m_border_a);
 }
 
-void ShapePerFrameContext::EvaluateInitCode(const std::string& perFrameInitCode,
+void ShapePerFrameContext::EvaluateInitCode(const EquationCode& perFrameInitCode,
                                             const CustomShape& shape)
 {
-    if (perFrameInitCode.empty())
+    if (perFrameInitCode.Empty())
     {
         return;
     }
 
-    auto* initCode = EquationCode::Compile(perFrameCodeContext, perFrameInitCode.c_str());
+    auto* initCode = EquationCompiler::Compile(perFrameCodeContext, perFrameInitCode.Code().c_str());
     if (initCode == nullptr)
     {
-#ifdef MILKDROP_PRESET_DEBUG
+        std::string error;
         int line;
         int col;
         auto* errmsg = projectm_eval_get_error(perFrameCodeContext, &line, &col);
         if (errmsg)
         {
-            std::cerr << "[Preset] Could not compile custom shape " << shape.m_index << " per-frame INIT code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
+            error = "[ShapePerFrameContext] Could not compile custom shape ";
+            error += std::to_string(shape.m_index);
+            error += " per-frame INIT code: ";
+            error += std::string(errmsg);
+            error += perFrameInitCode.FormatPresetLocation(line, col);
         }
-#endif
-        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        else
+        {
+            error = "[ShapePerFrameContext] Could not compile custom shape " + std::to_string(shape.m_index) + " per-frame init code.";
+        }
+        LOG_DEBUG("[ShapePerFrameContext] Failed custom shape per-frame INIT code:\n" + perFrameInitCode.Code());
+        // Like Milkdrop, only this code block is disabled, the preset is still used.
+        LOG_WARN(error);
+        for (auto* tVar : t_vars)
+        {
+            *tVar = 0;
+        }
         return;
     }
 
@@ -167,27 +179,37 @@ void ShapePerFrameContext::EvaluateInitCode(const std::string& perFrameInitCode,
     projectm_eval_code_destroy(initCode);
 }
 
-void ShapePerFrameContext::CompilePerFrameCode(const std::string& perFrameCode,
+void ShapePerFrameContext::CompilePerFrameCode(const EquationCode& perFrameCode,
                                                const CustomShape& shape)
 {
-    if (perFrameCode.empty())
+    if (perFrameCode.Empty())
     {
         return;
     }
 
-    perFrameCodeHandle = EquationCode::Compile(perFrameCodeContext, perFrameCode.c_str());
+    perFrameCodeHandle = EquationCompiler::Compile(perFrameCodeContext, perFrameCode.Code().c_str());
     if (perFrameCodeHandle == nullptr)
     {
-#ifdef MILKDROP_PRESET_DEBUG
+        std::string error;
         int line;
         int col;
         auto* errmsg = projectm_eval_get_error(perFrameCodeContext, &line, &col);
         if (errmsg)
         {
-            std::cerr << "[Preset] Could not compile custom shape " << shape.m_index << " per-frame code: " << errmsg << "(L" << line << " C" << col << ")" << std::endl;
+            error = "[ShapePerFrameContext] Could not compile custom shape ";
+            error += std::to_string(shape.m_index);
+            error +=  " per-frame code: ";
+            error += errmsg;
+            error += perFrameCode.FormatPresetLocation(line, col);
         }
-#endif
-        // As in Milkdrop, only this block of code is left out. The preset still runs.
+        else
+        {
+            error = "[ShapePerFrameContext] Could not compile custom shape " + std::to_string(shape.m_index) + " per-frame code.";
+        }
+        LOG_DEBUG("[ShapePerFrameContext] Failed custom shape per-frame code:\n" + perFrameCode.Code());
+        // Like Milkdrop, only this code block is disabled, the preset is still used.
+        LOG_WARN(error);
+        return;
     }
 }
 

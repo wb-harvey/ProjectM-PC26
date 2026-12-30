@@ -1,13 +1,16 @@
 #include "PresetFileParser.hpp"
 
+#include "Utils.hpp"
+
 #include <FilePath.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
-#include <functional>
-#include <regex>
+#include <locale>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 namespace libprojectM {
@@ -81,14 +84,16 @@ auto PresetFileParser::Read(std::istream& presetStream) -> bool
 
 auto PresetFileParser::GetCode(const std::string& keyPrefix) const -> std::string
 {
-    std::stringstream code;                        //!< The parsed code
-    std::string key(keyPrefix.length() + 5, '\0'); //!< Allocate a string that can hold up to 5 digits.
+    auto lowerKey = ToLower(keyPrefix);
 
-    key.replace(0, keyPrefix.length(), keyPrefix);
+    std::stringstream code;                       //!< The parsed code
+    std::string key(lowerKey.length() + 5, '\0'); //!< Allocate a string that can hold up to 5 digits.
+
+    key.replace(0, lowerKey.length(), lowerKey);
 
     for (int index{1}; index <= 99999; ++index)
     {
-        key.replace(keyPrefix.length(), 5, std::to_string(index));
+        key.replace(lowerKey.length(), 5, std::to_string(index));
         if (m_presetValues.find(key) == m_presetValues.end())
         {
             break;
@@ -109,89 +114,224 @@ auto PresetFileParser::GetCode(const std::string& keyPrefix) const -> std::strin
     return codeStr;
 }
 
-auto PresetFileParser::GetExpressionCode(const std::string& keyPrefix) const -> std::string
+namespace {
+
+/**
+ * @brief Returns whether two characters at the end and start of two code lines can't be separated.
+ *
+ * Milkdrop joins the lines without a separator. Where that can merge the two characters into
+ * one token, e.g. parts of a name or number, or operators like "+=" or "//", the lines must be
+ * joined. Everywhere else, a line break gives the same tokens and keeps the line numbers.
+ */
+auto MustJoin(char last, char first) -> bool
 {
-    auto const code = GetCode(keyPrefix);
+    auto canMerge = [](char character) {
+        switch (character)
+        {
+            case ' ':
+            case '\t':
+            case '\r':
+            case '\n':
+            case '\v':
+            case '\f':
+            case ';':
+            case ',':
+            case '(':
+            case ')':
+            case '[':
+            case ']':
+            case '?':
+            case ':':
+                return false;
+            default:
+                return true;
+        }
+    };
 
-    std::string expression;
-    expression.reserve(code.size());
+    return canMerge(last) && canMerge(first);
+}
 
-    bool inComment{false};
-    for (size_t pos{0}; pos < code.size(); ++pos)
+/**
+ * @brief Replaces everything Milkdrop accepts, but projectM's expression parser doesn't.
+ */
+void ReplaceMilkdropSyntax(EquationCode& equations)
+{
+    // MilkDrop 3 has four variables with a dot in their name, which isn't possible in projectM's expression parser.
+    auto const isNameCharacter = [](char character) {
+        return std::isalnum(static_cast<unsigned char>(character)) != 0 || character == '_';
+    };
+    auto const isSpace = [](char character) {
+        return std::isspace(static_cast<unsigned char>(character)) != 0;
+    };
+    auto const lowerCode = Utils::ToLower(equations.Code());
+    std::vector<EquationCode::Replacement> mouseVariables;
+    for (size_t pos = lowerCode.find("mouse"); pos != std::string::npos; pos = lowerCode.find("mouse", pos + 5))
     {
-        auto const isLineEnd = code[pos] == '\n';
-
-        if (inComment)
+        size_t next = pos + 5;
+        while (next < lowerCode.size() && isSpace(lowerCode[next]))
         {
-            inComment = !isLineEnd;
+            next++;
         }
-        else if (code.compare(pos, 2, "//") == 0 || code.compare(pos, 2, "\\\\") == 0)
+        if ((pos > 0 && isNameCharacter(lowerCode[pos - 1])) || next >= lowerCode.size() || lowerCode[next] != '.')
         {
-            inComment = true;
+            continue;
         }
-        else if (!isLineEnd)
+        next++;
+        while (next < lowerCode.size() && isSpace(lowerCode[next]))
         {
-            expression.push_back(code[pos]);
+            next++;
+        }
+        if (next < lowerCode.size() && lowerCode[next] >= 'w' && lowerCode[next] <= 'z' &&
+            (next + 1 == lowerCode.size() || !isNameCharacter(lowerCode[next + 1])))
+        {
+            mouseVariables.push_back({pos, next + 1 - pos, std::string("pm_mouse_") + lowerCode[next]});
         }
     }
-
-    // MilkDrop 3 has four variables with a dot in their name, which isn't possible in projectM's expression parser.
-    static const std::regex mouseVariable("\\bmouse\\s*\\.\\s*([xyzw])\\b", std::regex::icase | std::regex::optimize);
-    expression = std::regex_replace(expression, mouseVariable, "pm_mouse_$1");
+    equations.Replace(mouseVariables);
 
     // Milkdrop reads a dot without any digits as zero.
-    auto const isDigitAt = [&expression](size_t pos) {
-        return pos < expression.size() && expression[pos] >= '0' && expression[pos] <= '9';
-    };
-    std::string withDigits;
-    withDigits.reserve(expression.size() + 16);
-    for (size_t pos{0}; pos < expression.size(); ++pos)
+    std::vector<EquationCode::Replacement> loneDots;
     {
-        auto const hasDigitBefore = !withDigits.empty() && withDigits.back() >= '0' && withDigits.back() <= '9';
-        withDigits.push_back(expression[pos]);
-        if (expression[pos] == '.' && !hasDigitBefore && !isDigitAt(pos + 1))
+        auto const& code = equations.Code();
+        auto const isDigitAt = [&code](size_t pos) {
+            return pos < code.size() && code[pos] >= '0' && code[pos] <= '9';
+        };
+        for (size_t pos = code.find_first_of("./"); pos != std::string::npos; pos = code.find_first_of("./", pos + 1))
         {
-            withDigits.push_back('0');
+            if (code[pos] == '/')
+            {
+                // Skip comments, the ones until the end of the line are already removed.
+                if (code.compare(pos, 2, "/*") == 0)
+                {
+                    pos = code.find("*/", pos + 2);
+                    if (pos == std::string::npos)
+                    {
+                        break;
+                    }
+                    pos++;
+                }
+                continue;
+            }
+            if ((pos == 0 || !isDigitAt(pos - 1)) && !isDigitAt(pos + 1))
+            {
+                loneDots.push_back({pos, 1, ".0"});
+            }
         }
     }
-    expression = std::move(withDigits);
+    equations.Replace(loneDots);
 
     // Inside parentheses, Milkdrop ignores a semicolon in front of an operator: "(a; * b)" is "(a * b)".
+    auto const& code = equations.Code();
     int depth{0};
-    for (size_t pos{0}; pos < expression.size(); ++pos)
+    std::vector<EquationCode::Replacement> ignoredSemicolons;
+    for (size_t pos{0}; pos < code.size(); ++pos)
     {
-        if (expression[pos] == '(')
+        if (code[pos] == '(')
         {
             ++depth;
         }
-        else if (expression[pos] == ')')
+        else if (code[pos] == ')')
         {
             depth = std::max(0, depth - 1);
         }
-        else if (expression[pos] == ';' && depth > 0)
+        else if (code[pos] == ';' && depth > 0)
         {
             // All semicolons up to the next other character have the same meaning.
-            auto const next = std::min(expression.find_first_not_of("; \t", pos), expression.size());
-            if (next < expression.size() &&
-                std::string("+-*/%^&|<>=").find(expression[next]) != std::string::npos &&
-                expression.compare(next, 2, "/*") != 0)
+            auto const next = std::min(code.find_first_not_of("; \t\r\n", pos), code.size());
+            if (next < code.size() &&
+                std::string("+-*/%^&|<>=").find(code[next]) != std::string::npos &&
+                code.compare(next, 2, "/*") != 0)
             {
-                std::replace(expression.begin() + static_cast<std::ptrdiff_t>(pos), expression.begin() + static_cast<std::ptrdiff_t>(next), ';', ' ');
+                for (size_t semicolon = pos; semicolon < next; semicolon++)
+                {
+                    if (code[semicolon] == ';')
+                    {
+                        ignoredSemicolons.push_back({semicolon, 1, " "});
+                    }
+                }
             }
             pos = next - 1;
         }
     }
+    equations.Replace(ignoredSemicolons);
+}
 
-    return expression;
+} // anonymous namespace
+
+auto PresetFileParser::GetEquationCode(const std::string& keyPrefix) const -> EquationCode
+{
+    auto lowerKey = ToLower(keyPrefix);
+
+    EquationCode code;
+    std::string key(lowerKey.length() + 5, '\0'); //!< Allocate a string that can hold up to 5 digits.
+
+    key.replace(0, lowerKey.length(), lowerKey);
+
+    char lastCharacter{'\n'}; //!< Last character of the code so far.
+    int pendingLineBreaks{};   //!< Line breaks between the code so far and the next line with code.
+
+    for (int index{1}; index <= 99999; ++index)
+    {
+        key.replace(lowerKey.length(), 5, std::to_string(index));
+        if (m_presetValues.find(key) == m_presetValues.end())
+        {
+            break;
+        }
+
+        const auto& line = m_presetValues.at(key);
+
+        // Same as Milkdrop's ReadCode() and StripLinefeedCharsAndComments(): Skip a leading backtick and cut off
+        // // and \\ comments until the end of the line.
+        size_t start = (!line.empty() && line.at(0) == '`') ? 1 : 0;
+        size_t end = start;
+        while (end < line.length())
+        {
+            if (end + 1 < line.length() &&
+                ((line[end] == '/' && line[end + 1] == '/') || (line[end] == '\\' && line[end + 1] == '\\')))
+            {
+                break;
+            }
+            ++end;
+        }
+
+        if (index > 1)
+        {
+            pendingLineBreaks++;
+        }
+
+        if (end == start)
+        {
+            continue;
+        }
+
+        // Milkdrop joins the lines without a separator. Keep the line breaks where this gives the same tokens, so
+        // compiler errors keep the line numbers of the preset.
+        if (code.Empty() || !MustJoin(lastCharacter, line[start]))
+        {
+            for (; pendingLineBreaks > 0; pendingLineBreaks--)
+            {
+                code.AppendLineBreak();
+            }
+        }
+        pendingLineBreaks = 0;
+
+        code.Append(line.substr(start, end - start), index, static_cast<int>(start) + 1);
+        lastCharacter = line[end - 1];
+    }
+
+    ReplaceMilkdropSyntax(code);
+
+    return code;
 }
 
 auto PresetFileParser::GetInt(const std::string& key, int defaultValue) const -> int
 {
-    if (m_presetValues.find(key) != m_presetValues.end())
+    auto lowerKey = ToLower(key);
+    if (m_presetValues.find(lowerKey) != m_presetValues.end())
     {
         try
         {
-            return std::stoi(m_presetValues.at(key));
+            return std::stoi(m_presetValues.at(lowerKey));
         }
         catch (std::logic_error&)
         {
@@ -203,17 +343,19 @@ auto PresetFileParser::GetInt(const std::string& key, int defaultValue) const ->
 
 auto PresetFileParser::GetFloat(const std::string& key, float defaultValue) const -> float
 {
-    if (m_presetValues.find(key) != m_presetValues.end())
+    auto lowerKey = ToLower(key);
+    if (m_presetValues.find(lowerKey) != m_presetValues.end())
     {
-        try
+        std::istringstream iss(m_presetValues.at(lowerKey));
+        iss.imbue(std::locale("C"));
+        float f;
+        iss >> f;
+        // Values like "nan" or "inf" would spread through all calculations.
+        if (iss.fail() || !std::isfinite(f))
         {
-            // Values like "nan" or "inf" would spread through all calculations.
-            auto const value = std::stof(m_presetValues.at(key));
-            return std::isfinite(value) ? value : defaultValue;
+            return defaultValue;
         }
-        catch (std::logic_error&)
-        {
-        }
+        return f;
     }
 
     return defaultValue;
@@ -226,9 +368,10 @@ auto PresetFileParser::GetBool(const std::string& key, bool defaultValue) const 
 
 auto PresetFileParser::GetString(const std::string& key, const std::string& defaultValue) const -> std::string
 {
-    if (m_presetValues.find(key) != m_presetValues.end())
+    auto lowerKey = ToLower(key);
+    if (m_presetValues.find(lowerKey) != m_presetValues.end())
     {
-        return m_presetValues.at(key);
+        return m_presetValues.at(lowerKey);
     }
 
     return defaultValue;
@@ -250,7 +393,8 @@ void PresetFileParser::ParseLine(const std::string& line)
         return;
     }
 
-    std::string varName(line.begin(), line.begin() + varNameDelimiterPos);
+    // Convert key to lower case, as INI functions are not case-sensitive.
+    std::string varName(ToLower(std::string(line.begin(), line.begin() + varNameDelimiterPos)));
     std::string value(line.begin() + varNameDelimiterPos + 1, line.end());
 
     // Only add first occurrence to mimic Milkdrop behaviour
@@ -258,6 +402,15 @@ void PresetFileParser::ParseLine(const std::string& line)
     {
         m_presetValues.emplace(std::move(varName), std::move(value));
     }
+}
+
+auto PresetFileParser::ToLower(std::string str) -> std::string
+{
+    std::transform(str.begin(), str.end(), str.begin(),
+                   [](unsigned char c){ return std::tolower(c); }
+    );
+
+    return str;
 }
 
 } // namespace MilkdropPreset

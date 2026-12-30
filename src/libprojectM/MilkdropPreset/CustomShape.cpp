@@ -2,10 +2,11 @@
 
 #include "PresetFileParser.hpp"
 
+#include <Renderer/BlendMode.hpp>
 #include <Renderer/TextureManager.hpp>
-#include <Renderer/RenderItem.hpp>
 
 #include <algorithm>
+#include <array>
 #include <vector>
 
 namespace libprojectM {
@@ -14,66 +15,16 @@ namespace MilkdropPreset {
 static constexpr int CustomShapeMaxInstances = 1024; //!< Same limit as in MilkDrop.
 
 CustomShape::CustomShape(PresetState& presetState)
-    : m_presetState(presetState)
+    : m_batchMesh(Renderer::VertexBufferUsage::StreamDraw, true, false)
+    , m_outlineBatchMesh(Renderer::VertexBufferUsage::StreamDraw, true, false)
+    , m_presetState(presetState)
     , m_perFrameContext(presetState.globalMemory, &presetState.globalRegisters)
 {
-    std::vector<TexturedPoint> vertexData;
-    vertexData.resize(CustomShapeMaxSides + 2);
 
-    glGenVertexArrays(1, &m_vaoIdTextured);
-    glGenBuffers(1, &m_vboIdTextured);
-
-    glGenVertexArrays(1, &m_vaoIdUntextured);
-    glGenBuffers(1, &m_vboIdUntextured);
-
-    glBindVertexArray(m_vaoIdTextured);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vboIdTextured);
-
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-    glEnableVertexAttribArray(2);
-
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, x))); // Position
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, r))); // Color
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, u))); // Texture coordinate
-
-    glBufferData(GL_ARRAY_BUFFER, sizeof(TexturedPoint) * vertexData.size(), vertexData.data(), GL_STREAM_DRAW);
-
-    glBindVertexArray(m_vaoIdUntextured);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vboIdUntextured);
-
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, x))); // Position
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(TexturedPoint), reinterpret_cast<void*>(offsetof(TexturedPoint, r))); // Color
-
-    glBufferData(GL_ARRAY_BUFFER, sizeof(TexturedPoint) * vertexData.size(), vertexData.data(), GL_STREAM_DRAW);
-
-    RenderItem::Init();
+    m_batchMesh.SetRenderPrimitiveType(Renderer::Mesh::PrimitiveType::Triangles);
+    m_outlineBatchMesh.SetRenderPrimitiveType(Renderer::Mesh::PrimitiveType::Lines);
 
     m_perFrameContext.RegisterBuiltinVariables();
-}
-
-CustomShape::~CustomShape()
-{
-    glDeleteBuffers(1, &m_vboIdTextured);
-    glDeleteVertexArrays(1, &m_vaoIdTextured);
-
-    glDeleteBuffers(1, &m_vboIdUntextured);
-    glDeleteVertexArrays(1, &m_vaoIdUntextured);
-}
-
-void CustomShape::InitVertexAttrib()
-{
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr); // points
-    glDisableVertexAttribArray(1);
-
-    // Outline: up to 500 lines with two points each, drawn up to four times.
-    std::vector<Point> vertexData;
-    vertexData.resize(CustomShapeMaxSides * 2 * 4);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(Point) * vertexData.size(), vertexData.data(), GL_STREAM_DRAW);
 }
 
 void CustomShape::Initialize(PresetFileParser& parsedFile, int index)
@@ -132,7 +83,133 @@ void CustomShape::Draw(float opacity)
         return;
     }
 
-    glEnable(GL_BLEND);
+    Renderer::BlendMode::SetBlendActive(true);
+
+    // Shape fills are batched: consecutive instances that share a blend mode and texturing
+    // are collected in m_batchMesh as one triangle list and drawn with a single call. A draw
+    // call per instance (a shape can have up to 1024) is very slow on drivers with a high
+    // per-draw cost, e.g. the OpenGL-over-Metal layer on macOS. Borders are drawn in one
+    // call per instance right after flushing the batch, so the draw order stays exactly the same,
+    // except for additive instances: additive blending is order-independent, so their borders
+    // are collected in m_outlineBatchMesh as a line list and drawn right after the fills.
+    auto& batchVertices = m_batchMesh.Vertices().Get();
+    auto& batchColors = m_batchMesh.Colors().Get();
+    auto& batchUVs = m_batchMesh.UVs().Get();
+    auto& batchIndices = m_batchMesh.Indices().Get();
+    auto& outlineVertices = m_outlineBatchMesh.Vertices().Get();
+    auto& outlineColors = m_outlineBatchMesh.Colors().Get();
+    bool batchAdditive{false};
+    bool batchTextured{false};
+
+    // Aspect used for the UVs of textured instances; depends only on the shape's image.
+    // Computed on first use, as looking up the image may load it from disk.
+    float imageAspectYValue{0.0f};
+    const float* imageAspectY{nullptr};
+
+    // Need to use +/- 1.0 here instead of 2.0 used in Milkdrop to achieve the same rendering result.
+    const auto incrementX = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
+    const auto incrementY = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
+
+    // If thick outline is used, the border is drawn four times with slight offsets
+    // (top left, top right, bottom right, bottom left).
+    const std::array<Renderer::Point, 4> outlineOffsets{
+        Renderer::Point(0.0f, 0.0f), Renderer::Point(incrementX, 0.0f),
+        Renderer::Point(incrementX, incrementY), Renderer::Point(0.0f, incrementY)};
+    const auto iterations = m_thickOutline ? 4 : 1;
+
+    const auto drawOutlines = [&]() {
+        auto shader = m_presetState.untexturedShader.lock();
+        shader->Bind();
+        shader->SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
+        shader->SetUniformFloat("vertex_point_size", 1.0f);
+        glLineWidth(1);
+#ifndef USE_GLES
+        glEnable(GL_LINE_SMOOTH);
+#endif
+        m_outlineBatchMesh.Indices().Resize(outlineVertices.size());
+        m_outlineBatchMesh.Indices().MakeContinuous();
+        m_outlineBatchMesh.Update();
+        m_outlineBatchMesh.Draw();
+
+        outlineVertices.clear();
+        outlineColors.clear();
+    };
+
+    const auto flushBatch = [&]() {
+        if (batchIndices.empty())
+        {
+            return;
+        }
+
+        // Additive Drawing or Overwrite
+        Renderer::BlendMode::SetBlendFunction(Renderer::BlendMode::Function::SourceAlpha,
+                                              batchAdditive
+                                                  ? Renderer::BlendMode::Function::One
+                                                  : Renderer::BlendMode::Function::OneMinusSourceAlpha);
+
+        m_batchMesh.SetUseUV(batchTextured);
+
+        if (batchTextured)
+        {
+            auto shader = m_presetState.texturedShader.lock();
+            shader->Bind();
+            shader->SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
+            shader->SetUniformInt("texture_sampler", 0);
+            shader->SetUniformFloat("texture_alpha", 0.0f);
+
+            // Textured shape, either main texture or texture from "image" key
+            if (m_image.empty())
+            {
+                assert(!m_presetState.mainTexture.expired());
+                m_presetState.mainTexture.lock()->Bind(0);
+            }
+            else
+            {
+                auto desc = m_presetState.renderContext.textureManager->GetTexture(m_image);
+                if (!desc.Empty())
+                {
+                    desc.Bind(0, *shader);
+                    shader->SetUniformFloat("texture_alpha", 1.0f);
+                }
+                else
+                {
+                    // No texture found, fall back to main texture.
+                    assert(!m_presetState.mainTexture.expired());
+                    m_presetState.mainTexture.lock()->Bind(0);
+                }
+            }
+
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            // Milkdrop always uses linear filtering here. The main texture defaults to nearest.
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        else
+        {
+            // Untextured (creates a color gradient: center=r/g/b/a to border=r2/b2/g2/a2)
+            auto shader = m_presetState.untexturedShader.lock();
+            shader->Bind();
+            shader->SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
+        }
+
+        m_batchMesh.Update();
+        m_batchMesh.Draw();
+
+        glBindTexture(GL_TEXTURE_2D, 0);
+        Renderer::Sampler::Unbind(0);
+
+        batchVertices.clear();
+        batchColors.clear();
+        batchUVs.clear();
+        batchIndices.clear();
+
+        // Borders of the additive instances just drawn, with the same blend function.
+        if (!outlineVertices.empty())
+        {
+            drawOutlines();
+        }
+    };
 
     for (int instance = 0; instance < m_instances; instance++)
     {
@@ -149,16 +226,19 @@ void CustomShape::Draw(float opacity)
             sides = CustomShapeMaxSides;
         }
 
-        // Additive Drawing or Overwrite
-        glBlendFunc(GL_SRC_ALPHA, static_cast<int>(*m_perFrameContext.additive) != 0 ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        const bool additive = static_cast<int>(*m_perFrameContext.additive) != 0;
+        const bool textured = static_cast<int>(*m_perFrameContext.textured) != 0;
 
-        std::vector<TexturedPoint> vertexData(sides + 2);
+        // The batch can only hold instances drawn with identical state.
+        if (additive != batchAdditive || textured != batchTextured)
+        {
+            flushBatch();
+            batchAdditive = additive;
+            batchTextured = textured;
+        }
 
-        vertexData[0].x = static_cast<float>(*m_perFrameContext.x * 2.0 - 1.0);
-        vertexData[0].y = static_cast<float>(*m_perFrameContext.y * -2.0 + 1.0);
-
-        vertexData[0].u = 0.5f;
-        vertexData[0].v = 0.5f;
+        const auto center = Renderer::Point(static_cast<float>(*m_perFrameContext.x * 2.0 - 1.0),
+                                            static_cast<float>(*m_perFrameContext.y * -2.0 + 1.0));
 
         // x = f*255.0 & 0xFF = (f*255.0) % 256
         // f' = x/255.0 = f % (256/255)
@@ -166,168 +246,113 @@ void CustomShape::Draw(float opacity)
         // 2.0 -> 254 (0xFE)
         // -1.0 -> 0x01
 
-        vertexData[0].r = Renderer::color_modulo(*m_perFrameContext.r);
-        vertexData[0].g = Renderer::color_modulo(*m_perFrameContext.g);
-        vertexData[0].b = Renderer::color_modulo(*m_perFrameContext.b);
-        vertexData[0].a = Renderer::color_modulo(*m_perFrameContext.a * opacity);
+        const auto centerColor = Renderer::Color::Modulo(Renderer::Color(static_cast<float>(*m_perFrameContext.r),
+                                                                         static_cast<float>(*m_perFrameContext.g),
+                                                                         static_cast<float>(*m_perFrameContext.b),
+                                                                         static_cast<float>(*m_perFrameContext.a * opacity)));
 
-        vertexData[1].r = Renderer::color_modulo(*m_perFrameContext.r2);
-        vertexData[1].g = Renderer::color_modulo(*m_perFrameContext.g2);
-        vertexData[1].b = Renderer::color_modulo(*m_perFrameContext.b2);
-        vertexData[1].a = Renderer::color_modulo(*m_perFrameContext.a2 * opacity);
+        const auto edgeColor = Renderer::Color::Modulo(Renderer::Color(static_cast<float>(*m_perFrameContext.r2),
+                                                                       static_cast<float>(*m_perFrameContext.g2),
+                                                                       static_cast<float>(*m_perFrameContext.b2),
+                                                                       static_cast<float>(*m_perFrameContext.a2 * opacity)));
 
-        for (int i = 1; i < sides + 1; i++)
+        // Append this instance as a triangle fan around the center vertex (center + `sides`
+        // edge vertices), written as indexed triangles.
+        const auto baseIndex = static_cast<uint32_t>(batchVertices.size());
+
+        batchVertices.push_back(center);
+        batchColors.push_back(centerColor);
+
+        std::array<Renderer::Point, CustomShapeMaxSides> edgePoints;
+
+        for (int i = 0; i < sides; i++)
         {
-            const float cornerProgress = static_cast<float>(i - 1) / static_cast<float>(sides);
+            const float cornerProgress = static_cast<float>(i) / static_cast<float>(sides);
             const float angle = cornerProgress * pi * 2.0f + static_cast<float>(*m_perFrameContext.ang) + pi * 0.25f;
 
             // Todo: There's still some issue with aspect ratio here, as everything gets squashed horizontally if Y > x.
-            vertexData[i].x = vertexData[0].x + static_cast<float>(*m_perFrameContext.rad) * cosf(angle) * m_presetState.renderContext.aspectY;
-            vertexData[i].y = vertexData[0].y + static_cast<float>(*m_perFrameContext.rad) * sinf(angle);
+            edgePoints[i] = Renderer::Point(center.X() + static_cast<float>(*m_perFrameContext.rad) * cosf(angle) * m_presetState.renderContext.aspectY,
+                                            center.Y() + static_cast<float>(*m_perFrameContext.rad) * sinf(angle));
 
-            vertexData[i].r = vertexData[1].r;
-            vertexData[i].g = vertexData[1].g;
-            vertexData[i].b = vertexData[1].b;
-            vertexData[i].a = vertexData[1].a;
+            batchVertices.push_back(edgePoints[i]);
+            batchColors.push_back(edgeColor);
         }
 
-        // Duplicate last vertex.
-        vertexData[sides + 1] = vertexData[1];
-
-        if (static_cast<int>(*m_perFrameContext.textured) != 0)
+        if (textured)
         {
-            m_presetState.texturedShader.Bind();
-            m_presetState.texturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
-            m_presetState.texturedShader.SetUniformInt("texture_sampler", 0);
-            m_presetState.texturedShader.SetUniformFloat("texture_alpha", 0.0f);
-
-            // Textured shape, either main texture or texture from "image" key
-            auto textureAspectY = m_presetState.renderContext.aspectY;
-            if (m_image.empty())
+            if (imageAspectY == nullptr)
             {
-                assert(!m_presetState.mainTexture.expired());
-                m_presetState.mainTexture.lock()->Bind(0);
-            }
-            else
-            {
-                auto desc = m_presetState.renderContext.textureManager->GetTexture(m_image);
-                if (!desc.Empty())
+                imageAspectYValue = m_presetState.renderContext.aspectY;
+                if (!m_image.empty() && !m_presetState.renderContext.textureManager->GetTexture(m_image).Empty())
                 {
-                    desc.Bind(0, m_presetState.texturedShader);
-                    m_presetState.texturedShader.SetUniformFloat("texture_alpha", 1.0f);
-                    textureAspectY = 1.0f;
+                    imageAspectYValue = 1.0f;
                 }
-                else
-                {
-                    // No texture found, fall back to main texture.
-                    assert(!m_presetState.mainTexture.expired());
-                    m_presetState.mainTexture.lock()->Bind(0);
-                }
+                imageAspectY = &imageAspectYValue;
             }
 
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-            // Milkdrop always uses linear filtering here. The main texture defaults to nearest.
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            batchUVs.push_back(Renderer::TextureUV(0.5f, 0.5f));
 
-            for (int i = 1; i < sides + 1; i++)
+            for (int i = 0; i < sides; i++)
             {
-                const float cornerProgress = static_cast<float>(i - 1) / static_cast<float>(sides);
+                const float cornerProgress = static_cast<float>(i) / static_cast<float>(sides);
                 const float angle = cornerProgress * pi * 2.0f + static_cast<float>(*m_perFrameContext.tex_ang) + pi * 0.25f;
 
-                vertexData[i].u = 0.5f + 0.5f * cosf(angle) / static_cast<float>(*m_perFrameContext.tex_zoom) * textureAspectY;
-                vertexData[i].v = 1.0f - (0.5f - 0.5f * sinf(angle) / static_cast<float>(*m_perFrameContext.tex_zoom)); // Vertical flip required!
+                batchUVs.push_back(Renderer::TextureUV(0.5f + 0.5f * cosf(angle) / static_cast<float>(*m_perFrameContext.tex_zoom) * *imageAspectY,
+                                                       1.0f - (0.5f - 0.5f * sinf(angle) / static_cast<float>(*m_perFrameContext.tex_zoom)))); // Vertical flip required!
             }
-
-            vertexData[sides + 1] = vertexData[1];
-
-            glBindBuffer(GL_ARRAY_BUFFER, m_vboIdTextured);
-
-            glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(TexturedPoint) * (sides + 2), vertexData.data());
-
-            glBindVertexArray(m_vaoIdTextured);
-            glDrawArrays(GL_TRIANGLE_FAN, 0, sides + 2);
-            glBindVertexArray(0);
-
-            glBindTexture(GL_TEXTURE_2D, 0);
-            Renderer::Sampler::Unbind(0);
         }
-        else
+
+        for (int i = 0; i < sides; i++)
         {
-            // Untextured (creates a color gradient: center=r/g/b/a to border=r2/b2/g2/a2)
-            glBindBuffer(GL_ARRAY_BUFFER, m_vboIdUntextured);
-
-            glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(TexturedPoint) * (sides + 2), vertexData.data());
-
-            m_presetState.untexturedShader.Bind();
-            m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
-            m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
-
-            glBindVertexArray(m_vaoIdUntextured);
-            glDrawArrays(GL_TRIANGLE_FAN, 0, sides + 2);
-            glBindVertexArray(0);
+            batchIndices.push_back(baseIndex);
+            batchIndices.push_back(baseIndex + 1 + i);
+            batchIndices.push_back(baseIndex + 1 + (i + 1) % sides);
         }
 
         if (*m_perFrameContext.border_a > 0.0001f)
         {
-            m_presetState.untexturedShader.Bind();
-            m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
-            m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
+            const auto borderColor = Renderer::Color::Modulo(Renderer::Color(static_cast<float>(*m_perFrameContext.border_r),
+                                                                             static_cast<float>(*m_perFrameContext.border_g),
+                                                                             static_cast<float>(*m_perFrameContext.border_b),
+                                                                             static_cast<float>(*m_perFrameContext.border_a * opacity)));
 
-            glVertexAttrib4f(1,
-                             Renderer::color_modulo(*m_perFrameContext.border_r),
-                             Renderer::color_modulo(*m_perFrameContext.border_g),
-                             Renderer::color_modulo(*m_perFrameContext.border_b),
-                             Renderer::color_modulo(*m_perFrameContext.border_a * opacity));
-            glLineWidth(1);
-#ifndef USE_GLES
-            glEnable(GL_LINE_SMOOTH);
-#endif
+            if (!additive)
+            {
+                // Draw everything collected so far, this instance's fill included, before its border.
+                flushBatch();
+            }
 
-            glBindVertexArray(m_vaoID);
-            glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
-
-            const auto iterations = m_thickOutline ? 4 : 1;
-
-            // Need to use +/- 1.0 here instead of 2.0 used in Milkdrop to achieve the same rendering result.
-            const auto incrementX = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
-            const auto incrementY = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
-
-            // If thick outline is used, draw the shape four times with slight offsets
-            // (top left, top right, bottom right, bottom left).
-            // All of them go into a single draw call. Presets may have thousands of shapes, and one upload and
-            // draw call per outline then takes most of the frame time.
-            std::vector<Point> lines;
-            lines.reserve(iterations * sides * 2);
+            // Each loop edge as its own line segment, once per thick-outline offset.
             for (auto iteration = 0; iteration < iterations; iteration++)
             {
-                const auto offsetX = (iteration == 1 || iteration == 2) ? incrementX : 0.0f;
-                const auto offsetY = iteration >= 2 ? incrementY : 0.0f;
-
-                for (auto j = 0; j < sides; j++)
+                const auto& offset = outlineOffsets[iteration];
+                for (int i = 0; i < sides; i++)
                 {
-                    const auto& from = vertexData[j + 1];
-                    const auto& to = vertexData[(j + 1) % sides + 1];
-                    lines.push_back({from.x + offsetX, from.y + offsetY});
-                    lines.push_back({to.x + offsetX, to.y + offsetY});
+                    const auto& from = edgePoints[i];
+                    const auto& to = edgePoints[(i + 1) % sides];
+                    outlineVertices.emplace_back(from.X() + offset.X(), from.Y() + offset.Y());
+                    outlineVertices.emplace_back(to.X() + offset.X(), to.Y() + offset.Y());
+                    outlineColors.push_back(borderColor);
+                    outlineColors.push_back(borderColor);
                 }
             }
 
-            glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(sizeof(Point) * lines.size()), lines.data());
-            glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(lines.size()));
+            if (!additive)
+            {
+                drawOutlines();
+            }
         }
     }
 
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    flushBatch();
+
+    Renderer::Mesh::Unbind();
+    Renderer::Shader::Unbind();
 
 #ifndef USE_GLES
     glDisable(GL_LINE_SMOOTH);
 #endif
-    glDisable(GL_BLEND);
-
-    Renderer::Shader::Unbind();
+    Renderer::BlendMode::SetBlendActive(false);
 }
 
 } // namespace MilkdropPreset

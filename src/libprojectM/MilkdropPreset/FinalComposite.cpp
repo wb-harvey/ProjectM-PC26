@@ -3,12 +3,12 @@
 #include "PresetState.hpp"
 #include "ShadertoyCode.hpp"
 
-#include <algorithm>
-#include <cstddef>
+#include <Logging.hpp>
+#include <Renderer/BlendMode.hpp>
 
-#ifdef MILKDROP_PRESET_DEBUG
-#include <iostream>
-#endif
+#include <algorithm>
+
+#include <cstddef>
 
 namespace libprojectM {
 namespace MilkdropPreset {
@@ -16,33 +16,23 @@ namespace MilkdropPreset {
 static std::string const defaultCompositeShader = "shader_body\n{\nret = tex2D(sampler_main, uv).xyz;\n}";
 
 FinalComposite::FinalComposite()
+    : m_compositeMesh(Renderer::VertexBufferUsage::StreamDraw, true, true)
 {
-    RenderItem::Init();
-}
+    m_compositeMesh.SetRenderPrimitiveType(Renderer::Mesh::PrimitiveType::Triangles);
 
-FinalComposite::~FinalComposite()
-{
-    glDeleteBuffers(1, &m_elementBuffer);
-}
-
-void FinalComposite::InitVertexAttrib()
-{
-    glGenBuffers(1, &m_elementBuffer);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_elementBuffer);
-
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-    glEnableVertexAttribArray(2);
-    glEnableVertexAttribArray(3);
-
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), nullptr);                                               // Positions
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, r)));      // Colors
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, u)));      // Textures
-    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, radius))); // Radius/Angle
+    // Add attribute array for radius and angle information to the mesh.
+    m_compositeMesh.Bind();
+    m_radiusAngle.Bind();
+    m_radiusAngle.Resize(vertexCount);
+    m_radiusAngle.InitializeAttributePointer(3);
+    Renderer::VertexBuffer<Renderer::Point>::SetEnableAttributeArray(3, true);
 
     // Pre-allocate vertex and index buffers
-    glBufferData(GL_ARRAY_BUFFER, sizeof(MeshVertex) * vertexCount, m_vertices.data(), GL_STREAM_DRAW);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(int) * m_indices.size(), m_indices.data(), GL_STREAM_DRAW);
+    m_compositeMesh.SetVertexCount(vertexCount);
+    m_compositeMesh.Indices().Resize(indexCount);
+    m_compositeMesh.Update();
+
+    Renderer::Mesh::Unbind();
 }
 
 void FinalComposite::LoadCompositeShader(const PresetState& presetState)
@@ -58,18 +48,12 @@ void FinalComposite::LoadCompositeShader(const PresetState& presetState)
                 m_compositeShader->LoadCode(ShadertoyCode::IsMainImage(presetState.compositeShader)
                                                 ? presetState.commonShader + "\n" + presetState.compositeShader
                                                 : presetState.compositeShader);
-#ifdef MILKDROP_PRESET_DEBUG
-                std::cerr << "[Composite Shader] Loaded composite shader code." << std::endl;
-#endif
+                LOG_DEBUG("[FinalComposite] Successfully loaded composite shader code.");
             }
             catch (Renderer::ShaderException& ex)
             {
-#ifdef MILKDROP_PRESET_DEBUG
-                std::cerr << "[Composite Shader] Error loading composite warp shader code:" << ex.message() << std::endl;
-                std::cerr << "[Composite Shader] Using fallback shader." << std::endl;
-#else
-                (void)ex; // silence unused parameter warning
-#endif
+                LOG_WARN("[FinalComposite] Error loading composite warp shader code: " + ex.message() + " - Using fallback shader.");
+
                 // Fall back to default shader
                 m_compositeShader = std::make_unique<MilkdropShader>(MilkdropShader::ShaderType::CompositeShader);
                 m_compositeShader->LoadCode(defaultCompositeShader);
@@ -77,10 +61,8 @@ void FinalComposite::LoadCompositeShader(const PresetState& presetState)
         }
         else
         {
+            LOG_DEBUG("[FinalComposite] No composite shader code in preset, loading default.");
             m_compositeShader->LoadCode(defaultCompositeShader);
-#ifdef MILKDROP_PRESET_DEBUG
-            std::cerr << "[Composite Shader] Loaded default composite shader code." << std::endl;
-#endif
         }
     }
     else
@@ -99,18 +81,12 @@ void FinalComposite::CompileCompositeShader(PresetState& presetState)
         try
         {
             m_compositeShader->LoadTexturesAndCompile(presetState);
-#ifdef MILKDROP_PRESET_DEBUG
-            std::cerr << "[Composite Shader] Successfully compiled composite shader code." << std::endl;
-#endif
+            LOG_DEBUG("[FinalComposite] Successfully compiled composite shader code.");
         }
-        catch (Renderer::ShaderException& ex)
+        catch (Renderer::ShaderException&)
         {
-#ifdef MILKDROP_PRESET_DEBUG
-            std::cerr << "[Composite Shader] Error compiling composite warp shader code:" << ex.message() << std::endl;
-            std::cerr << "[Composite Shader] Using fallback shader." << std::endl;
-#else
-                (void)ex; // silence unused parameter warning
-#endif
+            LOG_WARN("[FinalComposite] Error compiling composite warp shader code - Using fallback shader.");
+
             // Fall back to default shader
             m_compositeShader = std::make_unique<MilkdropShader>(MilkdropShader::ShaderType::CompositeShader);
             m_compositeShader->LoadCode(defaultCompositeShader);
@@ -127,7 +103,7 @@ void FinalComposite::Draw(const PresetState& presetState, const PerFrameContext&
         ApplyHueShaderColors(presetState);
 
         // Render the grid
-        glDisable(GL_BLEND);
+        Renderer::BlendMode::SetBlendActive(false);
         DrawMesh(presetState, perFrameContext);
     }
     else
@@ -137,20 +113,15 @@ void FinalComposite::Draw(const PresetState& presetState, const PerFrameContext&
         m_filters->Draw(perFrameContext);
     }
 
-    glBindVertexArray(0);
     Renderer::Shader::Unbind();
 }
 
 void FinalComposite::DrawMesh(const PresetState& presetState, const PerFrameContext& perFrameContext)
 {
-    glBindVertexArray(m_vaoID);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(MeshVertex) * vertexCount, m_vertices.data());
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-
     m_compositeShader->LoadVariables(presetState, perFrameContext);
 
-    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+    m_compositeMesh.Draw();
+    Renderer::Mesh::Unbind();
     m_compositeShader->UnbindSamplers();
 }
 
@@ -169,10 +140,12 @@ void FinalComposite::DrawBlended(const PresetState& presetState,
 
     // The composite mesh is different from the warp mesh, so the weights are interpolated.
     int const lineLength = weights.gridX + 1;
-    for (auto& vertex : m_vertices)
+    auto const& vertices = m_compositeMesh.Vertices();
+    auto& colors = m_compositeMesh.Colors();
+    for (int index = 0; index < vertexCount; index++)
     {
-        float const x = std::min(std::max((vertex.x * 0.5f + 0.5f) * static_cast<float>(weights.gridX + 1), 0.0f), static_cast<float>(weights.gridX - 1));
-        float const y = std::min(std::max((vertex.y * 0.5f + 0.5f) * static_cast<float>(weights.gridY + 1), 0.0f), static_cast<float>(weights.gridY - 1));
+        float const x = std::min(std::max((vertices[index].X() * 0.5f + 0.5f) * static_cast<float>(weights.gridX + 1), 0.0f), static_cast<float>(weights.gridX - 1));
+        float const y = std::min(std::max((vertices[index].Y() * 0.5f + 0.5f) * static_cast<float>(weights.gridY + 1), 0.0f), static_cast<float>(weights.gridY - 1));
         auto const column = static_cast<int>(x);
         auto const row = static_cast<int>(y);
         float const fractionX = x - static_cast<float>(column);
@@ -180,11 +153,13 @@ void FinalComposite::DrawBlended(const PresetState& presetState,
 
         auto const* const lower = &weights.values.at(row * lineLength + column);
         auto const* const upper = &weights.values.at((row + 1) * lineLength + column);
-        vertex.a = (lower[0] * (1.0f - fractionX) + lower[1] * fractionX) * (1.0f - fractionY) +
-                   (upper[0] * (1.0f - fractionX) + upper[1] * fractionX) * fractionY;
+        colors[index].SetA((lower[0] * (1.0f - fractionX) + lower[1] * fractionX) * (1.0f - fractionY) +
+                           (upper[0] * (1.0f - fractionX) + upper[1] * fractionX) * fractionY);
     }
+    m_compositeMesh.Bind();
+    colors.Update();
 
-    glEnable(GL_BLEND);
+    Renderer::BlendMode::SetBlendActive(true);
     if (isFirstPreset)
     {
         glBlendFuncSeparate(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ZERO, GL_ONE);
@@ -196,9 +171,7 @@ void FinalComposite::DrawBlended(const PresetState& presetState,
 
     DrawMesh(presetState, perFrameContext);
 
-    glDisable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glBindVertexArray(0);
+    Renderer::BlendMode::Set(false, Renderer::BlendMode::Function::SourceAlpha, Renderer::BlendMode::Function::OneMinusSourceAlpha);
     Renderer::Shader::Unbind();
 }
 
@@ -220,6 +193,9 @@ void FinalComposite::InitializeMesh(const PresetState& presetState)
 
     constexpr float PI = 3.1415926535898f;
 
+    auto& vertices = m_compositeMesh.Vertices();
+    auto& uvs = m_compositeMesh.UVs();
+
     for (int gridY = 0; gridY < compositeGridHeight; gridY++)
     {
         int const gridY2 = gridY - gridY / (compositeGridHeight / 2);
@@ -232,13 +208,12 @@ void FinalComposite::InitializeMesh(const PresetState& presetState)
             float const u = SquishToCenter(gridX2 * dividedByX, 3.0f);
             float const sx = u * 2.0f - 1.0f;
 
-            auto& vertex = m_vertices.at(gridX + gridY * compositeGridWidth);
+            const size_t vertexIndex = gridX + gridY * compositeGridWidth;
 
-            vertex.x = sx;
-            vertex.y = sy;
+            vertices[vertexIndex] = {sx, sy};
 
-            float rad;
-            float ang;
+            float rad{};
+            float ang{};
             UvToMathSpace(presetState.renderContext.aspectX,
                           presetState.renderContext.aspectY,
                           u, v, rad, ang);
@@ -306,16 +281,15 @@ void FinalComposite::InitializeMesh(const PresetState& presetState)
             }
             // Milkdrop moves the vertices by half a texel to exactly hit the pixel centers in Direct3D 9.
             // In OpenGL, this is already the case without any offset.
-            vertex.u = u;
-            vertex.v = v;
+            uvs[vertexIndex] = {u, v};
 
-            vertex.radius = rad;
-            vertex.angle = ang;
+            m_radiusAngle[vertexIndex] = {rad, ang};
         }
     }
 
     // build index list for final composite blit -
     // order should be friendly for interpolation of 'ang' value!
+    auto& indices = m_compositeMesh.Indices();
     int currentIndex = 0;
     for (int gridY = 0; gridY < compositeGridHeight - 1; gridY++)
     {
@@ -338,32 +312,30 @@ void FinalComposite::InitializeMesh(const PresetState& presetState)
 
             if ((static_cast<int>(leftHalf) + static_cast<int>(topHalf) + static_cast<int>(center4)) % 2 == 1)
             {
-                m_indices[currentIndex + 0] = gridY * compositeGridWidth + gridX;
-                m_indices[currentIndex + 1] = gridY * compositeGridWidth + gridX + 1;
-                m_indices[currentIndex + 2] = (gridY + 1) * compositeGridWidth + gridX + 1;
-                m_indices[currentIndex + 3] = (gridY + 1) * compositeGridWidth + gridX + 1;
-                m_indices[currentIndex + 4] = (gridY + 1) * compositeGridWidth + gridX;
-                m_indices[currentIndex + 5] = gridY * compositeGridWidth + gridX;
+                indices[currentIndex + 0] = gridY * compositeGridWidth + gridX;
+                indices[currentIndex + 1] = gridY * compositeGridWidth + gridX + 1;
+                indices[currentIndex + 2] = (gridY + 1) * compositeGridWidth + gridX + 1;
+                indices[currentIndex + 3] = (gridY + 1) * compositeGridWidth + gridX + 1;
+                indices[currentIndex + 4] = (gridY + 1) * compositeGridWidth + gridX;
+                indices[currentIndex + 5] = gridY * compositeGridWidth + gridX;
             }
             else
             {
-                m_indices[currentIndex + 0] = (gridY + 1) * compositeGridWidth + (gridX);
-                m_indices[currentIndex + 1] = (gridY) *compositeGridWidth + (gridX);
-                m_indices[currentIndex + 2] = (gridY) *compositeGridWidth + (gridX + 1);
-                m_indices[currentIndex + 3] = (gridY) *compositeGridWidth + (gridX + 1);
-                m_indices[currentIndex + 4] = (gridY + 1) * compositeGridWidth + (gridX + 1);
-                m_indices[currentIndex + 5] = (gridY + 1) * compositeGridWidth + (gridX);
+                indices[currentIndex + 0] = (gridY + 1) * compositeGridWidth + (gridX);
+                indices[currentIndex + 1] = (gridY) *compositeGridWidth + (gridX);
+                indices[currentIndex + 2] = (gridY) *compositeGridWidth + (gridX + 1);
+                indices[currentIndex + 3] = (gridY) *compositeGridWidth + (gridX + 1);
+                indices[currentIndex + 4] = (gridY + 1) * compositeGridWidth + (gridX + 1);
+                indices[currentIndex + 5] = (gridY + 1) * compositeGridWidth + (gridX);
             }
 
             currentIndex += 6;
         }
     }
 
-    // Store indices.
-    // ToDo: Probably don't need to store m_indices
-    glBindVertexArray(m_vaoID);
-    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, sizeof(int) * m_indices.size(), m_indices.data());
-    glBindVertexArray(0);
+    // Update mesh geometry and indices.
+    m_compositeMesh.Update();
+    m_radiusAngle.Update();
 }
 
 float FinalComposite::SquishToCenter(float x, float exponent)
@@ -421,13 +393,16 @@ void FinalComposite::ApplyHueShaderColors(const PresetState& presetState)
     }
 
     // Interpolate and apply to all grid vertices.
+    auto& vertices = m_compositeMesh.Vertices();
+    auto& colors = m_compositeMesh.Colors();
+
     for (int gridY = 0; gridY < compositeGridHeight; gridY++)
     {
         for (int gridX = 0; gridX < compositeGridWidth; gridX++)
         {
-            auto& vertex = m_vertices[gridX + gridY * compositeGridWidth];
-            float x = vertex.x * 0.5f + 0.5f;
-            float y = vertex.y * 0.5f + 0.5f;
+            auto vertexIndex = gridX + gridY * compositeGridWidth;
+            float x = vertices[vertexIndex].X() * 0.5f + 0.5f;
+            float y = vertices[vertexIndex].Y() * 0.5f + 0.5f;
 
             std::array<float, 3> color{{1.0f, 1.0f, 1.0f}};
             for (int col = 0; col < 3; col++)
@@ -438,12 +413,16 @@ void FinalComposite::ApplyHueShaderColors(const PresetState& presetState)
                              shade[3][col] * (1 - x) * (1 - y);
             }
 
-            vertex.r = color[0];
-            vertex.g = color[1];
-            vertex.b = color[2];
-            vertex.a = 1.0f;
+            colors[vertexIndex] = {color[0],
+                                   color[1],
+                                   color[2],
+                                   1.0f};
         }
     }
+
+    // Only update color buffer.
+    m_compositeMesh.Bind();
+    m_compositeMesh.Colors().Update();
 }
 
 } // namespace MilkdropPreset

@@ -6,11 +6,10 @@
 
 #include "Waveforms/WaveformMath.hpp"
 
-#include <Renderer/RenderItem.hpp>
+#include <Renderer/Mesh.hpp>
 
 #include <array>
 #include <memory>
-#include <vector>
 
 namespace libprojectM {
 namespace MilkdropPreset {
@@ -18,12 +17,13 @@ namespace MilkdropPreset {
 class PresetState;
 class PerFrameContext;
 
-class Waveform : public Renderer::RenderItem
+class Waveform
 {
 public:
     explicit Waveform(PresetState& presetState);
 
     void Draw(const PerFrameContext& presetPerFrameContext);
+
 
     /**
      * @brief Renders the waveform while it is morphed from another wave mode. Used in double presets.
@@ -32,8 +32,6 @@ public:
      * @param mix The visible part of the current mode, 0 to 1.
      */
     void DrawMorphed(const PerFrameContext& presetPerFrameContext, int oldMode, float mix);
-
-    void InitVertexAttrib() override;
 
 private:
     using VertexLists = std::array<Waveforms::WaveformMath::VertexList, 2>;
@@ -78,6 +76,7 @@ private:
 
     PresetState& m_presetState; //!< The preset state.
 
+    Renderer::Mesh m_waveMesh;
     ThickLine m_thickLine; //!< Draws smooth lines with any width.
 
     WaveformMode m_mode{WaveformMode::Circle}; //!< Line drawing mode.
@@ -86,11 +85,6 @@ private:
 
     WaveformMode m_oldMode{WaveformMode::Circle};               //!< The mode to morph from, in double presets.
     std::unique_ptr<Waveforms::WaveformMath> m_oldWaveformMath; //!< The vertex math of the mode to morph from.
-
-    int m_samples{};         //!< Number of samples in the current waveform. Depends on the mode.
-
-    std::vector<Point> m_wave1Vertices;
-    std::vector<Point> m_wave2Vertices;
 };
 
 } // namespace MilkdropPreset

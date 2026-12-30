@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PerFrameContext.hpp"
+#include "EquationCode.hpp"
+
 #include "PresetState.hpp"
 
 #include <projectm-eval.h>
@@ -36,6 +37,7 @@ public:
      * is an undocumented feature, we should do the same as some presets may depend on it.
      *
      * @param state The preset state container.
+     * @param perFrameState The per-frame execution context.
      */
     void LoadStateReadOnlyVariables(PresetState& state, PerFrameContext& perFrameState);
 
@@ -48,9 +50,10 @@ public:
 
     /**
      * @brief Compiles the per-pixel code and stores the code handle in the class.
+     * If the per-pixel code can't be compiled, a warning is logged and the code is skipped, like in Milkdrop.
      * @param perPixelCode The code to compile.
      */
-    void CompilePerPixelCode(const std::string& perPixelCode);
+    void CompilePerPixelCode(const EquationCode& perPixelCode);
 
     /**
      * @brief Executes the per-pixel code with the current state.

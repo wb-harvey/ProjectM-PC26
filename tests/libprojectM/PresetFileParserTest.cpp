@@ -56,19 +56,18 @@ TEST(PresetFileParser, EmptyValue)
     EXPECT_EQ(values.at("empty_value"), "");
 }
 
-TEST(PresetFileParser, EmptyKey)
+TEST(PresetFileParser, ValueWithSpaceDelimiter)
 {
     PresetFileParser parser;
     ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-simple.milk"));
 
     const auto& values = parser.PresetValues();
 
-    // Lines with empty key should be ignored
     ASSERT_TRUE(values.find("value_with_space") != values.end());
     EXPECT_EQ(values.at("value_with_space"), "123");
 }
 
-TEST(PresetFileParser, ValueWithSpaceDelimiter)
+TEST(PresetFileParser, EmptyKey)
 {
     PresetFileParser parser;
     ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-simple.milk"));
@@ -126,23 +125,21 @@ TEST(PresetFileParser, GetCodeMultilineComment)
     EXPECT_EQ(code, "r = 1.0; /* Comment...\ng = 1.0;\n... ends here */b = 1.0;\n");
 }
 
-TEST(PresetFileParser, GetExpressionCode)
+TEST(PresetFileParser, GetEquationCodeMilkdropSyntax)
 {
     PresetFileParser parser;
     ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
 
-    EXPECT_EQ(parser.GetExpressionCode("per_frame_"), "r=1.0;g=1.0;b=1.0;");
-    EXPECT_EQ(parser.GetExpressionCode("no_such_code_"), "");
+    EXPECT_EQ(parser.GetEquationCode("no_such_code_").Code(), "");
 
-    // Comments are removed, and words split across two lines are joined again.
-    EXPECT_EQ(parser.GetExpressionCode("per_frame_trim_"), "  r = 1.0; g = 1.0;                   b =           1.0;");
-    EXPECT_EQ(parser.GetExpressionCode("split_"), "k1 = is_beat*equal(index%2,0);");
+    // Words split across two lines are joined again.
+    EXPECT_EQ(parser.GetEquationCode("split_").Code(), "k1 = is_beat*equal(index%2,0);");
 
     // A dot without any digits is a zero.
-    EXPECT_EQ(parser.GetExpressionCode("lone_dot_"), "y=if(c,.0-.4,1.);z=.0+.5;");
+    EXPECT_EQ(parser.GetEquationCode("lone_dot_").Code(), "y=if(c,.0-.4,1.);\nz=.0+.5;");
 
     // A semicolon in front of an operator is ignored inside parentheses only.
-    EXPECT_EQ(parser.GetExpressionCode("semicolon_"), "x=if(1,a=b  * (c);; d=1;,0);-y;");
+    EXPECT_EQ(parser.GetEquationCode("semicolon_").Code(), "x=if(1,a=b  * (c);;\n d=1;,0);-y;");
 }
 
 TEST(PresetFileParser, GetCodeShaderSyntax)
@@ -152,6 +149,104 @@ TEST(PresetFileParser, GetCodeShaderSyntax)
 
     auto code = parser.GetCode("warp_");
     EXPECT_EQ(code, "r=1.0;\ng=1.0;\nb=1.0;\n");
+}
+
+TEST(PresetFileParser, GetEquationCodeKeepsLinesThatEndWithSeparators)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    // Joining after a ";" gives the same tokens as a line break, so the line numbers are kept.
+    EXPECT_EQ(parser.GetEquationCode("per_frame_").Code(), "r=1.0;\ng=1.0;\n\nb=1.0;");
+}
+
+TEST(PresetFileParser, GetEquationCodeWithGap)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    EXPECT_EQ(parser.GetEquationCode("per_frame_gap_").Code(), "r=1.0;\ng=1.0;");
+}
+
+TEST(PresetFileParser, GetEquationCodeStripsComments)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    EXPECT_EQ(parser.GetEquationCode("per_frame_trim_").Code(), "  r = 1.0;\n g = 1.0;\n\n               \n    b = \n          1.0;");
+}
+
+TEST(PresetFileParser, GetEquationCodeKeepsMultilineComment)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    EXPECT_EQ(parser.GetEquationCode("multiline_comment_").Code(), "r = 1.0; /* Comment...g = 1.0;\n... ends here */b = 1.0;");
+}
+
+TEST(PresetFileParser, GetEquationCodeRejoinsWrappedNamesAndNumbers)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    EXPECT_EQ(parser.GetEquationCode("per_frame_split_").Code(), "x=above(treb,treb_att)+0.25;");
+    EXPECT_EQ(parser.GetEquationCode("per_frame_part_").Code(), "k1 = is_beat*2;");
+}
+
+TEST(PresetFileParser, GetEquationCodeJoinsOperators)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    // "+" and "=" must become "+=", as in Milkdrop.
+    EXPECT_EQ(parser.GetEquationCode("per_frame_operator_").Code(), "x=1;\nx+=2;");
+}
+
+TEST(PresetFileParser, GetEquationCodeStripsBacktick)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    EXPECT_EQ(parser.GetEquationCode("warp_").Code(), "r=1.0;\ng=1.0;\nb=1.0;");
+}
+
+TEST(PresetFileParser, GetEquationCodeMapsLocationsOfJoinedLines)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    // "x=above(treb,t" + "reb_att)+0.2" + "5;" is one code line. The compiler counts columns from 0 in the first line.
+    auto code = parser.GetEquationCode("per_frame_split_");
+    auto location = code.PresetLocation(1, 0); // "x"
+    EXPECT_EQ(location.line, 1);
+    EXPECT_EQ(location.column, 1);
+    location = code.PresetLocation(1, 15); // "e" of "reb_att", in the second line
+    EXPECT_EQ(location.line, 2);
+    EXPECT_EQ(location.column, 2);
+    location = code.PresetLocation(1, 27); // ";" in the third line
+    EXPECT_EQ(location.line, 3);
+    EXPECT_EQ(location.column, 2);
+}
+
+TEST(PresetFileParser, GetEquationCodeMapsLocationsOfSeparateLines)
+{
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(std::string(fileParserTestDataPath) + "parser-code.milk"));
+
+    // Later lines count the line break as column 1, so the first character is in column 2.
+    auto code = parser.GetEquationCode("per_frame_");
+    auto location = code.PresetLocation(4, 2); // "=" of "b=1.0;"
+    EXPECT_EQ(location.line, 4);
+    EXPECT_EQ(location.column, 2);
+    location = code.PresetLocation(3, 1); // the empty line
+    EXPECT_EQ(location.line, 3);
+    EXPECT_EQ(location.column, 1);
+
+    // The backtick isn't part of the code, but counts as a preset column.
+    code = parser.GetEquationCode("warp_");
+    location = code.PresetLocation(2, 1);
+    EXPECT_EQ(location.line, 2);
+    EXPECT_EQ(location.column, 2);
 }
 
 TEST(PresetFileParser, GetIntValid)
@@ -232,10 +327,24 @@ TEST(PresetFileParser, MouseVariables)
     std::istringstream preset("per_frame_1=x=mouse.x; y = MOUSE . Y;\nper_frame_2=mymouse.x=1;\n");
     ASSERT_TRUE(parser.Read(preset));
 
-    auto const code = parser.GetExpressionCode("per_frame_");
+    auto const code = parser.GetEquationCode("per_frame_").Code();
     EXPECT_TRUE(code.find("x=pm_mouse_x;") != std::string::npos);
-    EXPECT_TRUE(code.find("pm_mouse_Y") != std::string::npos);
+    EXPECT_TRUE(code.find("pm_mouse_y") != std::string::npos);
     EXPECT_TRUE(code.find("mymouse") != std::string::npos);
+}
+
+TEST(PresetFileParser, ReplacedSyntaxKeepsLocations)
+{
+    PresetFileParser parser;
+    std::istringstream preset("per_frame_1=x=mouse.x;y=foo;\nper_frame_2=z=.*bar;\n");
+    ASSERT_TRUE(parser.Read(preset));
+
+    auto const code = parser.GetEquationCode("per_frame_");
+    EXPECT_EQ(code.Code(), "x=pm_mouse_x;y=foo;\nz=.0*bar;");
+    // The start of the second line, before anything was replaced in it.
+    auto const location = code.PresetLocation(2, 1);
+    EXPECT_EQ(location.line, 2);
+    EXPECT_EQ(location.column, 1);
 }
 
 TEST(PresetFileParser, GetFloatNotFinite)
@@ -261,7 +370,7 @@ TEST(PresetFileParser, ManySemicolonsAndDots)
     }
     std::stringstream preset("per_frame_1=a=(1" + count + ");\nper_pixel_1=" + dots + "\nwave_0_per_point1=a=(b; ; * c;; d)\n");
     ASSERT_TRUE(parser.Read(preset));
-    EXPECT_EQ(parser.GetExpressionCode("per_frame_"), "a=(1" + count + ");");
-    EXPECT_EQ(parser.GetExpressionCode("per_pixel_").size(), 600000U);
-    EXPECT_EQ(parser.GetExpressionCode("wave_0_per_point"), "a=(b    * c;; d)");
+    EXPECT_EQ(parser.GetEquationCode("per_frame_").Code(), "a=(1" + count + ");");
+    EXPECT_EQ(parser.GetEquationCode("per_pixel_").Code().size(), 600000U);
+    EXPECT_EQ(parser.GetEquationCode("wave_0_per_point").Code(), "a=(b    * c;; d)");
 }

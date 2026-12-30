@@ -4,7 +4,7 @@
 #include "PresetState.hpp"
 #include "ShapePerFrameContext.hpp"
 
-#include <Renderer/RenderItem.hpp>
+#include <Renderer/Mesh.hpp>
 
 #include <projectm-eval.h>
 
@@ -19,14 +19,12 @@ class PresetFileParser;
  * The class creates two sets of VBO/VAO as it's only known later (in the Draw() call) whether the shape is textured
  * or not.
  */
-class CustomShape : public Renderer::RenderItem
+class CustomShape
 {
 public:
     CustomShape(PresetState& presetState);
 
-    ~CustomShape() override;
-
-    void InitVertexAttrib() override;
+    virtual ~CustomShape() = default;
 
     /**
      * @brief Loads the initial values and code from the preset file.
@@ -37,6 +35,7 @@ public:
 
     /**
      * @brief Compiles all code blocks and runs the init expression.
+     * If one of the code blocks can't be compiled, a warning is logged and the code is skipped, like in Milkdrop.
      */
     void CompileCodeAndRunInitExpressions();
 
@@ -46,12 +45,10 @@ public:
     void Draw(float opacity = 1.0f);
 
 private:
-    struct ShapeVertex {
-        float x{.0f}; //!< The vertex X coordinate.
-        float y{.0f}; //!< The vertex Y coordinate.
-    };
+    Renderer::Mesh m_batchMesh; //!< Collects the fills of consecutive instances with identical state, drawn in one call.
+    Renderer::Mesh m_outlineBatchMesh; //!< Collects the borders, drawn in one call after the fills.
 
-    std::string m_image; //!< Texture filename to be rendered on this shape
+    std::string m_image; //!< Texture filename to be rendered on this shape.
 
     int m_index{0};        //!< The custom shape index in the preset.
     bool m_enabled{false};      //!< If false, the shape isn't drawn.
@@ -91,12 +88,6 @@ private:
 
     PresetState& m_presetState; //!< The global preset state.
     ShapePerFrameContext m_perFrameContext;
-
-    GLuint m_vboIdTextured{0}; //!< Vertex buffer object ID for a textured shape.
-    GLuint m_vaoIdTextured{0}; //!< Vertex array object ID for a textured shape.
-
-    GLuint m_vboIdUntextured{0}; //!< Vertex buffer object ID for an untextured shape.
-    GLuint m_vaoIdUntextured{0}; //!< Vertex array object ID for an untextured shape.
 
     friend class ShapePerFrameContext;
 };

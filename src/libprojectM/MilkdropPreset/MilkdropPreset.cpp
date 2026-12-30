@@ -21,17 +21,55 @@
 
 #include "MilkdropPreset.hpp"
 
-#include "EquationCode.hpp"
+#include "EquationCompiler.hpp"
 #include "Factory.hpp"
 #include "MilkdropPresetExceptions.hpp"
 #include "PresetFileParser.hpp"
 
-#ifdef MILKDROP_PRESET_DEBUG
-#include <iostream>
-#endif
+#include <Logging.hpp>
+#include <Renderer/TouchRenderer.hpp>
+
+#include <cstring>
 
 namespace libprojectM {
 namespace MilkdropPreset {
+
+namespace {
+
+/**
+ * @brief Returns whether 16-bit floating-point textures can be rendered to.
+ *
+ * Always true in OpenGL 3.3 and OpenGL ES 3.2. OpenGL ES 3.0 and 3.1 can only render to them with
+ * the EXT_color_buffer_float or EXT_color_buffer_half_float extension.
+ */
+auto CanRenderToHalfFloat() -> bool
+{
+#ifdef USE_GLES
+    if (GLAD_GL_ES_VERSION_3_2)
+    {
+        return true;
+    }
+
+    GLint extensionCount{};
+    glGetIntegerv(GL_NUM_EXTENSIONS, &extensionCount);
+    for (GLint index = 0; index < extensionCount; index++)
+    {
+        const auto* extension = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(index)));
+        if (extension != nullptr &&
+            (std::strcmp(extension, "GL_EXT_color_buffer_float") == 0 ||
+             std::strcmp(extension, "GL_EXT_color_buffer_half_float") == 0))
+        {
+            return true;
+        }
+    }
+
+    return false;
+#else
+    return true;
+#endif
+}
+
+} // anonymous namespace
 
 MilkdropPreset::MilkdropPreset(const std::string& absoluteFilePath)
     : m_absoluteFilePath(absoluteFilePath)
@@ -61,7 +99,9 @@ void MilkdropPreset::Initialize(const Renderer::RenderContext& renderContext)
     assert(renderContext.textureManager);
     m_state.renderContext = renderContext;
     m_state.clock = SystemClock::Now();
-    EquationCode::ResetLoopLimit();
+    EquationCompiler::ResetLoopLimit();
+    m_state.blurTexture.Initialize(renderContext);
+    m_state.LoadShaders();
 
     // Initialize variables and code now we have a proper render state.
     CompileCodeAndRunInitExpressions();
@@ -82,7 +122,7 @@ void MilkdropPreset::Initialize(const Renderer::RenderContext& renderContext)
 
 void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audioData, const Renderer::RenderContext& renderContext)
 {
-    EquationCode::ResetLoopLimit();
+    EquationCompiler::ResetLoopLimit();
 
     m_state.audioData = audioData;
     m_state.renderContext = renderContext;
@@ -96,6 +136,8 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
 
     m_state.UpdatePixelAlignedProjections();
     m_state.UpdateAudioTextures();
+    // Use the color depth of the target framebuffer for all images of the preset.
+    UpdateColorFormat(Renderer::RenderTargetColorFormat(renderContext.targetColorBits));
 
     m_state.mainTexture = m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0);
 
@@ -113,7 +155,7 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
     }
 
     // y-flip the previous frame and assign the flipped texture as "main"
-    m_flipTexture.Draw(m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), nullptr, true, false);
+    m_flipTexture.Draw(*renderContext.shaderCache, m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), nullptr, true, false);
     m_state.mainTexture = m_flipTexture.Texture();
 
     // The buffers can read the previous frame, and are read by the warp and composite shaders.
@@ -162,10 +204,14 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
         m_state.blurTexture.Update(*currentImage, m_perFrameContext);
     }
 
-    // Todo: Song title anim would go here
+    // Draw interactive finger touch waveforms into the preset FBO before compositing
+    if (renderContext.touchRenderer != nullptr)
+    {
+        renderContext.touchRenderer->Draw(audioData, renderContext);
+    }
 
     // y-flip the image for final compositing again
-    m_flipTexture.Draw(m_framebuffer.GetColorAttachmentTexture(m_currentFrameBuffer, 0), nullptr, true, false);
+    m_flipTexture.Draw(*renderContext.shaderCache, m_framebuffer.GetColorAttachmentTexture(m_currentFrameBuffer, 0), nullptr, true, false);
     m_state.mainTexture = m_flipTexture.Texture();
 
     // We no longer need the previous frame image, use it to render the final composite.
@@ -177,7 +223,7 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
     if (!m_finalComposite.HasCompositeShader())
     {
         // Flip texture again in "previous" framebuffer as old-school effects are still upside down.
-        m_flipTexture.Draw(m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), m_framebuffer, m_previousFrameBuffer, true, false);
+        m_flipTexture.Draw(*renderContext.shaderCache, m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), m_framebuffer, m_previousFrameBuffer, true, false);
     }
 
     if (m_sprite.IsOnTop())
@@ -197,6 +243,24 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
     m_isFirstFrame = false;
 }
 
+void MilkdropPreset::UpdateColorFormat(const Renderer::ColorFormat& colorFormat)
+{
+    // The flip texture swaps its attachment with those of the framebuffer, so all three are checked.
+    bool changed = false;
+    for (int framebufferIndex = 0; framebufferIndex < 2; framebufferIndex++)
+    {
+        changed |= m_framebuffer.SetColorAttachmentFormat(framebufferIndex, 0, colorFormat.internalFormat, colorFormat.format, colorFormat.type);
+    }
+    m_flipTexture.SetColorFormat(colorFormat);
+    m_state.blurTexture.SetColorFormat(colorFormat);
+
+    if (changed)
+    {
+        // The previous image is lost, like after resizing.
+        m_isFirstFrame = true;
+    }
+}
+
 auto MilkdropPreset::OutputTexture() const -> std::shared_ptr<Renderer::Texture>
 {
     // the composited image is always stored in the "current" framebuffer after a frame is rendered.
@@ -208,7 +272,15 @@ void MilkdropPreset::DrawInitialImage(const std::shared_ptr<Renderer::Texture>& 
     m_framebuffer.SetSize(renderContext.viewportSizeX, renderContext.viewportSizeY);
 
     // Render to previous framebuffer, as this is the image used to draw the next frame on.
-    m_flipTexture.Draw(image, m_framebuffer, m_previousFrameBuffer);
+    m_flipTexture.Draw(*renderContext.shaderCache, image, m_framebuffer, m_previousFrameBuffer);
+}
+
+void MilkdropPreset::BindFramebuffer()
+{
+    if (m_framebuffer.Width() > 0 && m_framebuffer.Height() > 0)
+    {
+        m_framebuffer.BindDraw(m_previousFrameBuffer);
+    }
 }
 
 void MilkdropPreset::PerFrameUpdate()
@@ -227,9 +299,7 @@ void MilkdropPreset::PerFrameUpdate()
 
 void MilkdropPreset::Load(const std::string& pathname)
 {
-#ifdef MILKDROP_PRESET_DEBUG
-    std::cerr << "[Preset] Loading preset from file \"" << pathname << "\"." << std::endl;
-#endif
+    LOG_DEBUG("[MilkdropPreset] Loading preset from file \"" + pathname + "\".")
 
     SetFilename(ParseFilename(pathname));
 
@@ -237,10 +307,9 @@ void MilkdropPreset::Load(const std::string& pathname)
 
     if (!parser.Read(pathname))
     {
-#ifdef MILKDROP_PRESET_DEBUG
-        std::cerr << "[Preset] Could not parse preset file." << std::endl;
-#endif
-        throw MilkdropPresetLoadException("Could not parse preset file \"" + pathname + "\"");
+        const std::string error = "[MilkdropPreset] Could not parse preset file \"" + pathname + "\".";
+        LOG_ERROR(error)
+        throw MilkdropPresetLoadException(error);
     }
 
     InitializePreset(parser);
@@ -248,18 +317,15 @@ void MilkdropPreset::Load(const std::string& pathname)
 
 void MilkdropPreset::Load(std::istream& stream)
 {
-#ifdef MILKDROP_PRESET_DEBUG
-    std::cerr << "[Preset] Loading preset from stream." << std::endl;
-#endif
+    LOG_DEBUG("[MilkdropPreset] Loading preset from stream.");
 
     PresetFileParser parser;
 
     if (!parser.Read(stream))
     {
-#ifdef MILKDROP_PRESET_DEBUG
-        std::cerr << "[Preset] Could not parse preset data." << std::endl;
-#endif
-        throw MilkdropPresetLoadException("Could not parse preset data.");
+        const std::string error =  "[MilkdropPreset] Could not parse preset data.";
+        LOG_ERROR(error)
+        throw MilkdropPresetLoadException(error);
     }
 
     InitializePreset(parser);
@@ -274,7 +340,16 @@ void MilkdropPreset::InitializePreset(PresetFileParser& parsedFile)
     }
 
     // Create the offscreen rendering surfaces.
-    m_motionVectorUVMap = std::make_shared<Renderer::TextureAttachment>(GL_RG16F, GL_RG, GL_FLOAT, 0, 0);
+    // The motion vector u/v map stores texture coordinates. If half floats can't be rendered to,
+    // 10 bits per coordinate are still enough for the motion vector start points.
+    if (CanRenderToHalfFloat())
+    {
+        m_motionVectorUVMap = std::make_shared<Renderer::TextureAttachment>(GL_RG16F, GL_RG, GL_FLOAT, 0, 0);
+    }
+    else
+    {
+        m_motionVectorUVMap = std::make_shared<Renderer::TextureAttachment>(GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, 0, 0);
+    }
     m_framebuffer.CreateColorAttachment(0, 0); // Main image 1
     m_framebuffer.CreateColorAttachment(1, 0); // Main image 2
 
@@ -292,7 +367,7 @@ void MilkdropPreset::InitializePreset(PresetFileParser& parsedFile)
     // Custom waveforms. Even a disabled one can set shared variables in its init code. All others are left out.
     for (int i = 0; i < CustomWaveformCount; i++)
     {
-        if (parsedFile.GetInt("wavecode_" + std::to_string(i) + "_enabled", 0) == 0 && m_state.customWaveInitCode[i].empty())
+        if (parsedFile.GetInt("wavecode_" + std::to_string(i) + "_enabled", 0) == 0 && m_state.customWaveInitCode[i].Empty())
         {
             continue;
         }
@@ -304,7 +379,7 @@ void MilkdropPreset::InitializePreset(PresetFileParser& parsedFile)
     // Custom shapes:
     for (int i = 0; i < CustomShapeCount; i++)
     {
-        if (!parsedFile.GetBool("shapecode_" + std::to_string(i) + "_enabled", false) && m_state.customShapeInitCode[i].empty())
+        if (!parsedFile.GetBool("shapecode_" + std::to_string(i) + "_enabled", false) && m_state.customShapeInitCode[i].Empty())
         {
             continue;
         }
@@ -358,6 +433,7 @@ auto MilkdropPreset::ParseFilename(const std::string& filename) -> std::string
 
     return filename.substr(start + 1, filename.length());
 }
+
 
 } // namespace MilkdropPreset
 } // namespace libprojectM

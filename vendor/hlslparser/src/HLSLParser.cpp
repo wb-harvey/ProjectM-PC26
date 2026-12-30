@@ -4105,9 +4105,17 @@ bool HLSLParser::ParsePreprocessorDefine()
         }
 
         // Macro value
+        bool firstValueToken = true;
         while(m_tokenizer.GetToken() != HLSLToken_EndOfLine && m_tokenizer.GetToken() != HLSLToken_EndOfStream)
         {
             bool addOriginalSource = true;
+
+            // Keep the whitespace between tokens, e.g. in "float x", but not before the value.
+            if (!firstValueToken)
+            {
+                value.append(m_tokenizer.getLastPos(false), m_tokenizer.getLastPos(true) - m_tokenizer.getLastPos(false));
+            }
+            firstValueToken = false;
 
             if (m_tokenizer.GetToken() == HLSLToken_Identifier)
             {
@@ -4142,9 +4150,12 @@ bool HLSLParser::ParsePreprocessorDefine()
     else
     {
         // Macro value
+        bool firstValueToken = true;
         while(m_tokenizer.GetToken() != HLSLToken_EndOfLine && m_tokenizer.GetToken() != HLSLToken_EndOfStream)
         {
-            const char * start = m_tokenizer.getLastPos(true);
+            // Keep the whitespace between tokens, e.g. in "sampler sampler_name;", but not before the value.
+            const char * start = m_tokenizer.getLastPos(firstValueToken);
+            firstValueToken = false;
 
             AppendMacroSource(value, start, m_tokenizer.getCurrentPos() - start);
 
@@ -4217,10 +4228,19 @@ bool HLSLParser::ApplyPreprocessor(const char* fileName, const char* buffer, siz
         HLSLMacro * macro = m_macros[index];
         m_tokenizer = HLSLTokenizer(fileName, macro->value, strlen(macro->value));
         std::string valueProcessed;
+        bool firstValueToken = true;
 
         while (m_tokenizer.GetToken() != HLSLToken_EndOfStream)
         {
             bool addOriginalSource = true;
+
+            // Keep the whitespace between tokens, but not before the value.
+            if (!firstValueToken)
+            {
+                valueProcessed.append(m_tokenizer.getLastPos(false), m_tokenizer.getLastPos(true) - m_tokenizer.getLastPos(false));
+            }
+            firstValueToken = false;
+
             // As in C, a macro isn't replaced again inside of its own value.
             if (m_tokenizer.GetToken() == HLSLToken_Identifier && !String_Equal(macro->name, m_tokenizer.GetIdentifier()))
             {
@@ -4343,6 +4363,13 @@ HLSLMacro * HLSLParser::ProcessMacroFromIdentifier(std::string & sourcePreproces
                 {
                     // Macro name and value are identical (#define xyz xyz)
                     addOriginalSource = true;
+                }
+                else if (strchr(m_macros[i]->value, ';') != NULL)
+                {
+                    // The value is a statement or declaration, e.g. "sampler sampler_name;", which can't be
+                    // put in parentheses like an expression.
+                    sourcePreprocessed.append(m_macros[i]->value);
+                    addOriginalSource = false;
                 }
                 else
                 {
@@ -4572,10 +4599,29 @@ bool HLSLParser::AcceptInterpolationModifier(int& flags)
         flags |= HLSLTypeFlag_NoPerspective;
         return true;
     }
-
-    // Shader model 4.1 also has the modifier "sample". Presets use shader model 3 at most and take it as a variable name.
+    else if (m_tokenizer.GetToken() == HLSLToken_Identifier &&
+             String_Equal("sample", m_tokenizer.GetIdentifier()) &&
+             NextIsIdentifier())
+    {
+        // "sample" is only a modifier if a type or another modifier follows, e.g. "sample float4 x".
+        // Shader model 2/3 code (like Milkdrop presets) also uses it as a variable name: "float3 sample = ...;".
+        m_tokenizer.Next();
+        flags |= HLSLTypeFlag_Sample;
+        return true;
+    }
 
     return false;
+}
+
+bool HLSLParser::NextIsIdentifier()
+{
+    // Peeks at the source following the current token without consuming anything.
+    const char* pos = m_tokenizer.getCurrentPos();
+    while (*pos != '\0' && isspace(static_cast<unsigned char>(*pos)))
+    {
+        pos++;
+    }
+    return *pos == '_' || isalpha(static_cast<unsigned char>(*pos));
 }
 
 

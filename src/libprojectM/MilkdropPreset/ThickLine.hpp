@@ -4,7 +4,7 @@
  */
 #pragma once
 
-#include <Renderer/RenderItem.hpp>
+#include <Renderer/Mesh.hpp>
 
 #include <vector>
 
@@ -16,20 +16,19 @@ namespace MilkdropPreset {
  *
  * A line is a single strip of triangles, so that transparent lines don't get darker or brighter where two segments meet.
  */
-class ThickLine : public Renderer::RenderItem
+class ThickLine
 {
 public:
     /**
      * @brief A point of the line.
      */
     struct Vertex {
-        ColoredPoint point; //!< Position from -1 to 1, and color.
-        float thickness{};  //!< The width in pixels.
+        Renderer::Point point; //!< Position from -1 to 1.
+        Renderer::Color color; //!< The color.
+        float thickness{};     //!< The width in pixels.
     };
 
     ThickLine();
-
-    void InitVertexAttrib() override;
 
     /**
      * @brief Draws a line. Shader and blend mode have to be set by the caller.
@@ -50,11 +49,22 @@ public:
 
 private:
     /**
+     * @brief Removes all triangles.
+     * @param capacity The expected number of points.
+     */
+    void Clear(size_t capacity);
+
+    /**
+     * @brief Adds the corner of a triangle.
+     */
+    void Add(const Vertex& vertex);
+
+    /**
      * @brief Draws the collected triangles.
      */
     void DrawTriangles();
 
-    std::vector<ColoredPoint> m_triangles; //!< The triangles to draw.
+    Renderer::Mesh m_mesh; //!< The triangles to draw.
 };
 
 } // namespace MilkdropPreset

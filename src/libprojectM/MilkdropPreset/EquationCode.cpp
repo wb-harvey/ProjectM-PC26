@@ -1,221 +1,152 @@
 #include "EquationCode.hpp"
 
-extern "C" {
-#include <projectm-eval/CompilerTypes.h>
-#include <projectm-eval/MemoryBuffer.h>
-#include <projectm-eval/TreeFunctions.h>
-}
-
-#include <cmath>
-#include <cstdint>
-#include <type_traits>
+#include <algorithm>
+#include <utility>
 
 namespace libprojectM {
 namespace MilkdropPreset {
-namespace EquationCode {
 
-namespace {
-
-constexpr int MaxLoopIterations{1048576};           //!< Limit for a single loop, same as in the expression library.
-constexpr uint32_t MaxIterationsPerFrame{10000000}; //!< Limit for all loops together. No preset can use that many smoothly.
-constexpr PRJM_EVAL_F CloseFactor{0.00001f};        //!< Smaller values count as zero, same as in the expression library.
-
-constexpr PRJM_EVAL_F MemorySize{8388608};           //!< Number of elements in megabuf and gmegabuf.
-constexpr uint32_t MemoryElementsPerIteration{32};  //!< memset() and memcpy() are faster than a loop.
-
-thread_local uint32_t iterationsLeft{MaxIterationsPerFrame};
-
-auto UseIterations(uint32_t count) -> bool
+EquationCode::EquationCode(std::string code)
+    : m_code(std::move(code))
 {
-    if (iterationsLeft < count)
-    {
-        iterationsLeft = 0;
-        return false;
-    }
-    iterationsLeft -= count;
-    return true;
 }
 
-/**
- * @brief Replaces prjm_eval_func_execute_loop().
- */
-void ExecuteLoop(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+EquationCode::EquationCode(const char* code)
+    : m_code(code != nullptr ? code : "")
 {
-    node->value = 0;
-    PRJM_EVAL_F* value = &node->value;
-    node->args[0]->func(node->args[0], &value);
+}
 
-    // Also false for NaN.
-    int const count = *value >= 1 ? static_cast<int>(std::fmin(*value, MaxLoopIterations)) : 0;
-    for (int i = 0; i < count && UseIterations(1); i++)
+auto EquationCode::Code() const -> const std::string&
+{
+    return m_code;
+}
+
+auto EquationCode::Empty() const -> bool
+{
+    return m_code.empty();
+}
+
+void EquationCode::Append(const std::string& text, int presetLine, int presetColumn)
+{
+    if (text.empty())
     {
-        node->value = 0;
-        value = &node->value;
-        node->args[1]->func(node->args[1], &value);
+        return;
     }
 
-    *result = value;
+    m_segments.push_back({m_currentLine, m_currentLineLength + 1, presetLine, presetColumn});
+    m_code.append(text);
+    m_currentLineLength += static_cast<int>(text.length());
 }
 
-/**
- * @brief Replaces prjm_eval_func_execute_while().
- */
-void ExecuteWhile(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+void EquationCode::AppendLineBreak()
 {
-    node->value = 0;
-    PRJM_EVAL_F* value = &node->value;
-    int count{MaxLoopIterations};
-    do
-    {
-        node->args[0]->func(node->args[0], &value);
-    } while (std::fabs(*value) > CloseFactor && --count > 0 && UseIterations(1));
-
-    *result = value;
+    m_code.push_back('\n');
+    m_currentLine++;
+    m_currentLineLength = 0;
 }
 
-/**
- * @brief Calculates the remainder of two whole numbers.
- *
- * The smallest number divided by -1 has no valid result. The processor stops the program then, also if only the
- * remainder is needed. Values which are too large for a whole number are converted to the smallest one.
- */
-auto Remainder(PRJM_EVAL_F value, PRJM_EVAL_F divisor) -> PRJM_EVAL_F
+void EquationCode::Replace(const std::vector<Replacement>& replacements)
 {
-    using Integer = std::conditional<sizeof(PRJM_EVAL_F) == 4, int32_t, int64_t>::type;
-
-    auto const integerDivisor = static_cast<Integer>(divisor);
-    if (integerDivisor == 0 || integerDivisor == -1)
+    if (replacements.empty())
     {
-        return 0;
+        return;
     }
-    return static_cast<PRJM_EVAL_F>(static_cast<Integer>(value) % integerDivisor);
-}
 
-/**
- * @brief Replaces prjm_eval_func_mod().
- */
-void ExecuteModulo(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
-{
-    PRJM_EVAL_F values[2]{};
-    PRJM_EVAL_F* value = &values[0];
-    PRJM_EVAL_F* divisor = &values[1];
-    node->args[0]->func(node->args[0], &value);
-    node->args[1]->func(node->args[1], &divisor);
+    auto const findLineStarts = [](const std::string& code) {
+        std::vector<size_t> starts{0};
+        for (size_t pos = code.find('\n'); pos != std::string::npos; pos = code.find('\n', pos + 1))
+        {
+            starts.push_back(pos + 1);
+        }
+        return starts;
+    };
 
-    **result = Remainder(*value, *divisor);
-}
+    auto const oldLineStarts = findLineStarts(m_code);
 
-/**
- * @brief Replaces prjm_eval_func_mod_op().
- */
-void ExecuteModuloAssignment(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
-{
-    PRJM_EVAL_F divisorValue{};
-    PRJM_EVAL_F* divisor = &divisorValue;
-    node->args[0]->func(node->args[0], result);
-    node->args[1]->func(node->args[1], &divisor);
+    std::string newCode;
+    newCode.reserve(m_code.size() + replacements.size());
+    std::vector<size_t> newPositions; // Positions of all segments in the new code.
+    newPositions.reserve(m_segments.size());
 
-    **result = Remainder(**result, *divisor);
-}
+    size_t oldPosition{0};
+    auto const addSegmentsBefore = [&](size_t end) {
+        // Everything from oldPosition to end is copied unchanged.
+        while (newPositions.size() < m_segments.size())
+        {
+            auto const& segment = m_segments[newPositions.size()];
+            auto const position = oldLineStarts.at(static_cast<size_t>(segment.codeLine) - 1) + static_cast<size_t>(segment.codeColumn) - 1;
+            if (position >= end)
+            {
+                break;
+            }
+            newPositions.push_back(newCode.size() + (position > oldPosition ? position - oldPosition : 0));
+        }
+    };
 
-/**
- * @brief Evaluates the arguments of memset() and memcpy(), and counts the elements as loop iterations.
- * @return false if there are no iterations left.
- */
-auto EvaluateMemoryArguments(prjm_eval_exptreenode* node, PRJM_EVAL_F** first, PRJM_EVAL_F** second, PRJM_EVAL_F** count) -> bool
-{
-    node->args[0]->func(node->args[0], first);
-    node->args[1]->func(node->args[1], second);
-    node->args[2]->func(node->args[2], count);
-
-    // Also zero for NaN.
-    auto const elements = **count >= 1 ? std::fmin(**count, MemorySize) : 0;
-    return UseIterations(1 + static_cast<uint32_t>(elements) / MemoryElementsPerIteration);
-}
-
-/**
- * @brief Replaces prjm_eval_func_memset().
- */
-void ExecuteMemset(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
-{
-    PRJM_EVAL_F values[2]{};
-    node->value = 0;
-    PRJM_EVAL_F* destination = &node->value;
-    PRJM_EVAL_F* value = &values[0];
-    PRJM_EVAL_F* count = &values[1];
-
-    *result = EvaluateMemoryArguments(node, &destination, &value, &count)
-                  ? prjm_eval_memory_set(node->memory_buffer, destination, value, count)
-                  : destination;
-}
-
-/**
- * @brief Replaces prjm_eval_func_memcpy().
- */
-void ExecuteMemcpy(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
-{
-    PRJM_EVAL_F values[2]{};
-    node->value = 0;
-    PRJM_EVAL_F* destination = &node->value;
-    PRJM_EVAL_F* source = &values[0];
-    PRJM_EVAL_F* count = &values[1];
-
-    *result = EvaluateMemoryArguments(node, &destination, &source, &count)
-                  ? prjm_eval_memory_copy(node->memory_buffer, destination, source, count)
-                  : destination;
-}
-
-/**
- * @brief Replaces the functions in the list of the context.
- *
- * This has to be done before compiling, because the compiler already calculates constant expressions.
- */
-void ReplaceFunctions(projectm_eval_context* context)
-{
-    for (auto* item = context->functions.first; item != nullptr; item = item->next)
+    for (auto const& replacement : replacements)
     {
-        auto& function = item->function->func;
-        if (function == prjm_eval_func_execute_loop)
+        addSegmentsBefore(replacement.position + 1);
+        newCode.append(m_code, oldPosition, replacement.position - oldPosition);
+        newCode.append(replacement.text);
+        oldPosition = replacement.position + replacement.length;
+        auto const removedStart = m_code.begin() + static_cast<std::ptrdiff_t>(replacement.position);
+        newCode.append(static_cast<size_t>(std::count(removedStart, removedStart + static_cast<std::ptrdiff_t>(replacement.length), '\n')), '\n');
+    }
+    addSegmentsBefore(std::string::npos);
+    newCode.append(m_code, oldPosition, std::string::npos);
+    m_code = std::move(newCode);
+
+    auto const newLineStarts = findLineStarts(m_code);
+    size_t line{0};
+    for (size_t index = 0; index < m_segments.size(); index++)
+    {
+        while (line + 1 < newLineStarts.size() && newLineStarts[line + 1] <= newPositions[index])
         {
-            function = ExecuteLoop;
+            line++;
         }
-        else if (function == prjm_eval_func_execute_while)
+        m_segments[index].codeLine = static_cast<int>(line) + 1;
+        m_segments[index].codeColumn = static_cast<int>(newPositions[index] - newLineStarts[line]) + 1;
+    }
+    m_currentLine = static_cast<int>(newLineStarts.size());
+    m_currentLineLength = static_cast<int>(m_code.size() - newLineStarts.back());
+}
+
+auto EquationCode::PresetLocation(int compilerLine, int compilerColumn) const -> Location
+{
+    // 1-based column in the code line.
+    const int codeColumn = compilerLine <= 1 ? compilerColumn + 1 : compilerColumn;
+
+    // The last part that starts at or before the location.
+    const Segment* match{nullptr};
+    for (const auto& segment : m_segments)
+    {
+        if (segment.codeLine < compilerLine ||
+            (segment.codeLine == compilerLine && segment.codeColumn <= codeColumn))
         {
-            function = ExecuteWhile;
-        }
-        else if (function == prjm_eval_func_mod)
-        {
-            function = ExecuteModulo;
-        }
-        else if (function == prjm_eval_func_mod_op)
-        {
-            function = ExecuteModuloAssignment;
-        }
-        else if (function == prjm_eval_func_memset)
-        {
-            function = ExecuteMemset;
-        }
-        else if (function == prjm_eval_func_memcpy)
-        {
-            function = ExecuteMemcpy;
+            match = &segment;
         }
     }
+
+    // Without a map, the code lines are the preset lines.
+    if (match == nullptr)
+    {
+        return {compilerLine, codeColumn};
+    }
+
+    // A line without code of its own, e.g. an empty line: count lines from the last part.
+    if (match->codeLine < compilerLine)
+    {
+        return {match->presetLine + (compilerLine - match->codeLine), codeColumn};
+    }
+
+    return {match->presetLine, match->presetColumn + (codeColumn - match->codeColumn)};
 }
 
-} // namespace
-
-auto Compile(projectm_eval_context* context, const char* code) -> projectm_eval_code*
+auto EquationCode::FormatPresetLocation(int compilerLine, int compilerColumn) const -> std::string
 {
-    ReplaceFunctions(context);
-    ResetLoopLimit();
-    return projectm_eval_code_compile(context, code);
+    const auto location = PresetLocation(compilerLine, compilerColumn);
+    return "(L" + std::to_string(location.line) + " C" + std::to_string(location.column) + ")";
 }
 
-void ResetLoopLimit()
-{
-    iterationsLeft = MaxIterationsPerFrame;
-}
-
-} // namespace EquationCode
 } // namespace MilkdropPreset
 } // namespace libprojectM

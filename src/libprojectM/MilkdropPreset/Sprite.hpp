@@ -4,7 +4,7 @@
  */
 #pragma once
 
-#include <Renderer/RenderItem.hpp>
+#include <Renderer/Mesh.hpp>
 #include <Renderer/Shader.hpp>
 #include <Renderer/Texture.hpp>
 
@@ -21,7 +21,7 @@ class PresetState;
 /**
  * @brief The sprite of a preset.
  */
-class Sprite : public Renderer::RenderItem
+class Sprite
 {
 public:
     /**
@@ -55,8 +55,6 @@ public:
     };
 
     Sprite();
-
-    void InitVertexAttrib() override;
 
     /**
      * @brief Reads the sprite settings from the preset.
@@ -116,6 +114,7 @@ private:
 
     std::shared_ptr<Renderer::Texture> m_texture; //!< The image.
     Renderer::Shader m_shader;                    //!< The shader for all blend modes.
+    Renderer::Mesh m_mesh;                        //!< The rectangle with the image.
 };
 
 } // namespace MilkdropPreset

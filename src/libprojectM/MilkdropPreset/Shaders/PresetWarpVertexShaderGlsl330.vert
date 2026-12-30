@@ -14,18 +14,19 @@ precision mediump float;
 #define invAspectY aspect.w
 
 layout(location = 0) in vec2 vertex_position;
-layout(location = 1) in vec2 rad_ang;
-layout(location = 2) in vec4 transforms;
-layout(location = 3) in vec2 warp_center;
-layout(location = 4) in vec2 warp_distance;
-layout(location = 5) in vec2 stretch;
-layout(location = 6) in vec3 blend_vertex; // Final u, v and alpha, only used in double presets
+layout(location = 3) in vec2 rad_ang;
+layout(location = 4) in vec4 transforms;
+layout(location = 5) in vec2 warp_center;
+layout(location = 6) in vec2 warp_distance;
+layout(location = 7) in vec2 stretch;
+layout(location = 8) in vec3 blend_vertex; // Final u, v and alpha, only used in double presets
 
 uniform mat4 vertex_transformation;
 uniform vec4 aspect;
 uniform float warpTime;
 uniform float warpScaleInverse;
 uniform vec4 warpFactors;
+uniform vec2 texelOffset;
 uniform float decay;
 uniform vec2 halfPixel; // Half the size of a pixel in texture coordinates
 uniform int useBlendVertices;
@@ -47,8 +48,8 @@ void main() {
     float v = (pos.y * 0.5 - halfPixel.y) * aspectY * zoom2Inverse + 0.5;
 
     // original UV coordinates
-    vec2 uv_original = vec2(pos.x * 0.5 + 0.5,
-                            pos.y * 0.5 + 0.5);
+    vec2 uv_original = vec2(pos.x * 0.5 + 0.5 + texelOffset.x,
+                            pos.y * 0.5 + 0.5 + texelOffset.y);
 
     // Stretch on X, Y
     u = (u - warp_center.x) / stretch.x + warp_center.x;
@@ -78,8 +79,8 @@ void main() {
     v = (v - 0.5) * invAspectY + 0.5;
 
     // Final half-texel offset
-    u += halfPixel.x;
-    v += halfPixel.y;
+    u += halfPixel.x + texelOffset.x;
+    v += halfPixel.y + texelOffset.y;
 
     float alpha = 1.0;
     if (useBlendVertices != 0)

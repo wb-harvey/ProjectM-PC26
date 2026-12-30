@@ -1,5 +1,5 @@
 /**
- * @file MilkdropShader
+ * @file MilkdropShader.hpp
  * @brief Holds a warp or composite shader of Milkdrop presets.
  *
  * This class wraps the conversion from HLSL shader code to GLSL and also manages the
@@ -50,11 +50,30 @@ public:
     void LoadCode(const std::string& presetShaderCode);
 
     /**
+     * @brief Removes the sampler and texsize declarations of the preset from the preprocessed shader code.
+     * These are declared by projectM itself. Doesn't require an OpenGL context.
+     * @param program The preprocessed program code to work on.
+     */
+    static void RemoveSamplerAndTexSizeDeclarations(std::string& program);
+
+    /**
      * @brief Loads the required texture references into the shader.
      * Binds the underlying shader program.
      * @param presetState The preset state to pull the values and textures from.
      */
     void LoadTexturesAndCompile(PresetState& presetState);
+
+    /**
+     * @brief Returns the names of samplers declared without the "sampler_" prefix.
+     *
+     * Milkdrop loads a texture for every sampler a shader uses, whatever its name, so a declaration
+     * like "sampler mytexture;" uses the texture "mytexture". This finds such declarations
+     * ("sampler", "sampler2D" or "sampler3D", followed by a name and a semicolon).
+     * Doesn't require an OpenGL context.
+     * @param code The shader code, with comments already removed.
+     * @return The names of the samplers declared without the prefix.
+     */
+    static auto FindUnprefixedSamplers(const std::string& code) -> std::set<std::string>;
 
     /**
      * @brief Loads all required shader variables into the uniforms.
@@ -80,13 +99,16 @@ public:
      */
     auto Shader() -> Renderer::Shader&;
 
-private:
     /**
      * @brief Prepares the shader code to be translated into GLSL.
+     * Doesn't require an OpenGL context.
      * @param program The program code to work on.
+     * @param type The type of the shader the code belongs to.
+     * @throws Renderer::ShaderException if the code is empty or misses the shader_body entry point or braces.
      */
-    void PreprocessPresetShader(std::string& program);
+    static void PreprocessPresetShader(std::string& program, ShaderType type);
 
+private:
     /**
      * @brief Creates the entry point of a shader with a mainImage() function, and adds the header.
      * @param program The translated code to work on.
@@ -111,6 +133,13 @@ private:
      * @param program The shader to transpile.
      */
     void TranspileHLSLShader(const PresetState& presetState, std::string& program);
+
+    /**
+     * @brief Rewrites the NaN-safe multiply helpers from an if/else into a single select.
+     * @param glsl The generated GLSL code.
+     * @return false if the code contains none of the helpers, so a retry would compile the same code again.
+     */
+    static auto UseSelectForAltMult(std::string& glsl) -> bool;
 
     /**
      * @brief Updates the requested blur level if higher than before.

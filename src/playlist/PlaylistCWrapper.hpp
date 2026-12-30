@@ -39,7 +39,7 @@ public:
      */
     virtual void Connect(projectm_handle projectMInstance);
 
-    virtual void PlayPresetIndex(uint32_t index, bool hardCut, bool resetFailureCount);
+    virtual void PlayPresetIndex(uint32_t index, bool hardCut);
 
     /**
      * @brief Callback executed by projectM if a preset switch should be done.
@@ -86,6 +86,14 @@ public:
                                                void* userData);
 
     /**
+     * @brief Sets the preset load callback.
+     * @param callback The callback pointer.
+     * @param userData The callback context data.
+     */
+    virtual void SetPresetLoadCallback(projectm_playlist_preset_load_event callback,
+                                       void* userData);
+
+    /**
      * @brief Sets the last navigation direction used to switch a preset.
      * This is used when retrying on a failed preset load, keeping the same direction/logic as in the original switch.
      * @param direction The direction.
@@ -102,17 +110,15 @@ private:
     projectm_handle m_projectMInstance{nullptr}; //!< The projectM instance handle this instance is connected to.
 
     /**
-     * @brief Loads other presets after a failure, until one works or the number of retries is reached.
+     * @brief Loads the next preset if one fails while it is drawn, not while it is loaded by the playlist.
      */
-    void RetryPresetSwitch();
+    void SkipFailedPreset();
 
-    uint32_t m_presetSwitchRetryCount{5};  //!< Number of switch retries before sending the failure event to the application.
-    uint32_t m_presetSwitchFailedCount{0}; //!< Number of retries since the last preset switch.
-
-    uint32_t m_failureCount{0};    //!< Number of all failures, to find out if loading a preset caused one.
-    bool m_retrying{false};        //!< True while another preset is loaded after a failure.
-    std::string m_failedFilename;  //!< File name of the last failure.
-    std::string m_failureMessage;  //!< Message of the last failure.
+    uint32_t m_presetSwitchRetryCount{500}; //!< Number of switch retries before sending the failure event to the application.
+    bool m_lastPresetSwitchFailed{false};   //!< Indicates that the last preset switch has failed.
+    bool m_loading{false};                  //!< True while the playlist loads a preset.
+    std::string m_lastFailedPresetFileName; //!< File name of the last failed preset.
+    std::string m_lastFailedPresetError;    //!< Error message of the last failure.
 
     bool m_hardCutRequested{false}; //!< Stores the type of the last requested switch attempt.
 
@@ -121,6 +127,9 @@ private:
 
     projectm_playlist_preset_switch_failed_event m_presetSwitchFailedEventCallback{nullptr}; //!< Preset switch failed callback pointer set by the application.
     void* m_presetSwitchFailedEventUserData{nullptr};                                        //!< Context data pointer set by the application.
+
+    projectm_playlist_preset_load_event m_presetLoadEventCallback{nullptr}; //!< Preset load callback pointer set by the application.
+    void* m_presetLoadEventUserData{nullptr};                               //!< Context data pointer set by the application.
 
     NavigationDirection m_lastNavigationDirection{NavigationDirection::Next}; //!< Last direction used to switch a preset.
 };

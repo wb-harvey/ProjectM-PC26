@@ -330,6 +330,10 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         ChooseUniqueName( s_reservedWord[i], m_reservedWord[i], sizeof(m_reservedWord[i]) );
     }
 
+    // HLSL compilers only compile functions that the entry point uses, but GLSL compilers reject invalid code
+    // in any function, e.g. a missing return statement. Don't output the unused ones.
+    HideUnusedFunctions(m_tree, m_entryName);
+
     ChooseUniqueName("m_scalar_swizzle2", m_scalarSwizzle2Function, sizeof(m_scalarSwizzle2Function));
     ChooseUniqueName("m_scalar_swizzle3", m_scalarSwizzle3Function, sizeof(m_scalarSwizzle3Function));
     ChooseUniqueName("m_scalar_swizzle4", m_scalarSwizzle4Function, sizeof(m_scalarSwizzle4Function));
@@ -632,7 +636,13 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
 
     if (m_options.flags & Flag_AlternateNanPropagation) {
         /* Implement alternate functions that propagate NaNs like shader model 3 and DX9. */
-        m_writer.WriteLine(0, "float %s(int i_x, int i_y) { float x=float(i_x); float y=float(i_y); if (x == 0.0 || y == 0.0) { return 0.0; } else { return (x * y); } }", m_altMultFunction);
+        // In HLSL, int * int is an int, and the generated code uses the result as one. Integers have no NaN,
+        // so a plain multiplication is enough. Returning a float here breaks GLSL ES, which has no implicit
+        // conversions between int and float.
+        m_writer.WriteLine(0, "int %s(int x, int y) { return x * y; }", m_altMultFunction);
+        m_writer.WriteLine(0, "ivec2 %s(ivec2 x, ivec2 y) { return x * y; }", m_altMultFunction);
+        m_writer.WriteLine(0, "ivec3 %s(ivec3 x, ivec3 y) { return x * y; }", m_altMultFunction);
+        m_writer.WriteLine(0, "ivec4 %s(ivec4 x, ivec4 y) { return x * y; }", m_altMultFunction);
         m_writer.WriteLine(0, "float %s(int i_x, float y) { float x=float(i_x); if (x == 0.0 || y == 0.0) { return 0.0; } else { return (x * y); } }", m_altMultFunction);
         m_writer.WriteLine(0, "float %s(float x, int i_y) { float y=float(i_y); if (x == 0.0 || y == 0.0) { return 0.0; } else { return (x * y); } }", m_altMultFunction);
         m_writer.WriteLine(0, "float %s(float x, float y) { if (x == 0.0 || y == 0.0) { return 0.0; } else { return (x * y); } }", m_altMultFunction);
@@ -1085,7 +1095,7 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
                         // Punt to function that does not follow IEEE 754 NaN propagation rules
                         m_writer.Write("%s(", m_altMultFunction);
                         OutputExpression(binaryExpression->expression1, dstType1);
-                        m_writer.Write(",", op);
+                        m_writer.Write(",");
                         OutputExpression(binaryExpression->expression2, dstType2);
                         m_writer.Write(")");
                         handled = true;
@@ -1328,6 +1338,73 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
 
             handled = true;
         }
+        else if (String_Equal(functionName, "any") || String_Equal(functionName, "all"))
+        {
+            HLSLExpression* argument[1];
+            if (GetFunctionArguments(functionCall, argument, 1) != 1)
+            {
+                Error("%s expects 1 argument", functionName);
+                return;
+            }
+
+            // GLSL's any() and all() only take boolean vectors, while HLSL also accepts scalars and
+            // numeric vectors, testing each component for being non-zero.
+            const char* boolVectorCast = NULL;
+            switch (argument[0]->expressionType.baseType)
+            {
+            case HLSLBaseType_Bool:
+                m_writer.Write("(");
+                OutputExpression(argument[0]);
+                m_writer.Write(")");
+                handled = true;
+                break;
+
+            case HLSLBaseType_Float:
+            case HLSLBaseType_Int:
+            case HLSLBaseType_Uint:
+                m_writer.Write("bool(");
+                OutputExpression(argument[0]);
+                m_writer.Write(")");
+                handled = true;
+                break;
+
+            case HLSLBaseType_Bool2:
+            case HLSLBaseType_Bool3:
+            case HLSLBaseType_Bool4:
+                boolVectorCast = "";
+                break;
+
+            case HLSLBaseType_Float2:
+            case HLSLBaseType_Int2:
+            case HLSLBaseType_Uint2:
+                boolVectorCast = "bvec2";
+                break;
+
+            case HLSLBaseType_Float3:
+            case HLSLBaseType_Int3:
+            case HLSLBaseType_Uint3:
+                boolVectorCast = "bvec3";
+                break;
+
+            case HLSLBaseType_Float4:
+            case HLSLBaseType_Int4:
+            case HLSLBaseType_Uint4:
+                boolVectorCast = "bvec4";
+                break;
+
+            default:
+                // Matrices etc. are written as-is.
+                break;
+            }
+
+            if (boolVectorCast != NULL)
+            {
+                m_writer.Write("%s(%s(", functionName, boolVectorCast);
+                OutputExpression(argument[0]);
+                m_writer.Write("))");
+                handled = true;
+            }
+        }
         else if (String_Equal(functionName, "saturate"))
         {
             HLSLExpression* argument[1];
@@ -1340,8 +1417,8 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             HLSLBaseType baseType = argument[0]->expressionType.baseType;
             if (baseType >= HLSLBaseType_Bool && baseType <= HLSLBaseType_Bool4)
             {
-                // GLSL can't clamp bool values, so use the float type of the matching saturate() function.
-                const HLSLType& floatType = functionCall->function->argument->type;
+                // HLSL converts booleans to float, GLSL's clamp() has no boolean overload.
+                const HLSLType floatType(HLSLBaseType(HLSLBaseType_Float + (baseType - HLSLBaseType_Bool)));
                 OutputExpression(argument[0], &floatType);
                 baseType = floatType.baseType;
             }
@@ -1881,10 +1958,7 @@ void GLSLGenerator::OutputStatements(int indent, HLSLStatement* statement, const
                 OutputExpression(forStatement->condition, &kBoolType);
             }
             m_writer.Write("; ");
-            if (forStatement->increment != NULL)
-            {
-                OutputExpression(forStatement->increment);
-            }
+            OutputExpressionList(forStatement->increment);
             m_writer.Write(") {");
             m_writer.EndLine();
             OutputStatements(indent + 1, forStatement->statement, returnType);
@@ -2491,8 +2565,9 @@ void GLSLGenerator::OutputEntryCaller(HLSLFunction* entryFunction)
     for(HLSLDeclaration *declaration : globalVarsAssignments)
     {
         m_writer.BeginLine(1, declaration->fileName, declaration->line);
-        // Without the size: an array is assigned as a whole.
-        m_writer.Write( "%s", GetSafeIdentifierName( declaration->name ) );
+        // This is an assignment to the already declared global, so only write its name. For arrays,
+        // OutputDeclarationBody() would add the size, e.g. "a[5] = ...", which assigns to an element out of bounds.
+        m_writer.Write("%s", GetSafeIdentifierName(declaration->name));
 
         OutputDeclarationAssignment(declaration);
         m_writer.EndLine(";");

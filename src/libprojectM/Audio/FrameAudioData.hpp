@@ -6,8 +6,9 @@
  */
 #pragma once
 
-#include "projectM-4/projectM_export.h"
-#include "AudioConstants.hpp"
+#include "Audio/AudioConstants.hpp"
+
+#include <projectM-4/projectM_cxx_export.h>
 
 #include <array>
 
@@ -43,7 +44,7 @@ enum ExtraValue
 
 using ExtraValues = std::array<float, ExtraValueCount>;
 
-class PROJECTM_EXPORT FrameAudioData
+class PROJECTM_CXX_EXPORT FrameAudioData
 {
 public:
     float bass{0.f};

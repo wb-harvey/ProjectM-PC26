@@ -1,0 +1,18 @@
+add_library(stb_image OBJECT
+        ${CMAKE_CURRENT_SOURCE_DIR}/image_DXT.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/image_DXT.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/stb_image.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/stb_image.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/stb_image_write.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/stbi_DDS.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/stbi_DDS_c.h
+        )
+
+target_include_directories(stb_image
+        PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        )
+
+set_target_properties(stb_image PROPERTIES
+        FOLDER vendor/stb_image
+        )

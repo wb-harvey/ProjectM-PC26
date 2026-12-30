@@ -1,4 +1,4 @@
-#include "Framebuffer.hpp"
+#include "Renderer/Framebuffer.hpp"
 
 namespace libprojectM {
 namespace Renderer {
@@ -24,11 +24,11 @@ Framebuffer::~Framebuffer()
 {
     if (!m_framebufferIds.empty())
     {
-        // Delete attached textures first
-        m_attachments.clear();
-
+        // Delete FBOs first — this also releases driver references to attached textures.
         glDeleteFramebuffers(static_cast<int>(m_framebufferIds.size()), m_framebufferIds.data());
         m_framebufferIds.clear();
+
+        m_attachments.clear();
     }
 }
 
@@ -94,6 +94,8 @@ bool Framebuffer::SetSize(int width, int height)
         Bind(attachments.first);
         for (auto& texture : attachments.second)
         {
+            // Detach old texture, resize (destroys old and creates new), reattach new.
+            glFramebufferTexture2D(GL_FRAMEBUFFER, texture.first, GL_TEXTURE_2D, 0, 0);
             texture.second->SetSize(width, height);
             glFramebufferTexture2D(GL_FRAMEBUFFER, texture.first, GL_TEXTURE_2D, texture.second->Texture()->TextureID(), 0);
         }
@@ -213,6 +215,35 @@ void Framebuffer::CreateColorAttachment(int framebufferIndex, int attachmentInde
     }
     UpdateDrawBuffers(framebufferIndex);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+auto Framebuffer::SetColorAttachmentFormat(int framebufferIndex, int attachmentIndex,
+                                           GLint internalFormat, GLenum format, GLenum type) -> bool
+{
+    if (framebufferIndex < 0 || framebufferIndex >= static_cast<int>(m_framebufferIds.size()))
+    {
+        return false;
+    }
+
+    const auto& attachments = m_attachments.at(framebufferIndex);
+    const auto attachment = attachments.find(GL_COLOR_ATTACHMENT0 + attachmentIndex);
+    if (attachment == attachments.end() || !attachment->second->SetFormat(internalFormat, format, type))
+    {
+        return false;
+    }
+
+    if (m_width > 0 && m_height > 0)
+    {
+        // The attachment has a new texture now.
+        glBindFramebuffer(GL_FRAMEBUFFER, m_framebufferIds.at(framebufferIndex));
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + attachmentIndex, GL_TEXTURE_2D, attachment->second->Texture()->TextureID(), 0);
+
+        // Reset to previous read/draw buffers
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_framebufferIds.at(m_readFramebuffer));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_framebufferIds.at(m_drawFramebuffer));
+    }
+
+    return true;
 }
 
 void Framebuffer::RemoveColorAttachment(int framebufferIndex, int attachmentIndex)

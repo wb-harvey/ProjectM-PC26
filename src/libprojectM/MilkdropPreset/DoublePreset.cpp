@@ -1,7 +1,9 @@
 #include "DoublePreset.hpp"
 
-#include "EquationCode.hpp"
+#include "EquationCompiler.hpp"
 #include "PresetFileParser.hpp"
+
+#include <Renderer/TouchRenderer.hpp>
 
 #include <algorithm>
 #include <array>
@@ -45,7 +47,7 @@ DoublePreset::DoublePreset(const DoublePresetFile& file)
 
 void DoublePreset::Initialize(const Renderer::RenderContext& renderContext)
 {
-    EquationCode::ResetLoopLimit();
+    EquationCompiler::ResetLoopLimit();
 
     SetSize(renderContext);
     SetMainTexture(m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0));
@@ -53,6 +55,8 @@ void DoublePreset::Initialize(const Renderer::RenderContext& renderContext)
     for (auto* preset : {m_first.get(), m_second.get()})
     {
         preset->m_state.renderContext = renderContext;
+        preset->m_state.blurTexture.Initialize(renderContext);
+        preset->m_state.LoadShaders();
         preset->CompileCodeAndRunInitExpressions();
         preset->m_perPixelMesh.CompileWarpShader(preset->m_state);
         preset->m_finalComposite.CompileCompositeShader(preset->m_state);
@@ -70,12 +74,13 @@ void DoublePreset::Initialize(const Renderer::RenderContext& renderContext)
 
 void DoublePreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audioData, const Renderer::RenderContext& renderContext)
 {
-    EquationCode::ResetLoopLimit();
+    EquationCompiler::ResetLoopLimit();
 
     if (SetSize(renderContext))
     {
         m_isFirstFrame = true;
     }
+    UpdateColorFormat(Renderer::RenderTargetColorFormat(renderContext.targetColorBits));
 
     for (auto* preset : {m_first.get(), m_second.get()})
     {
@@ -98,7 +103,7 @@ void DoublePreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audioDa
     }
 
     // y-flip the previous frame and assign the flipped texture as "main"
-    m_flipTexture.Draw(m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), nullptr, true, false);
+    m_flipTexture.Draw(*renderContext.shaderCache, m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), nullptr, true, false);
     SetMainTexture(m_flipTexture.Texture());
 
     m_framebuffer.Bind(m_currentFrameBuffer);
@@ -113,7 +118,12 @@ void DoublePreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audioDa
         m_second->m_state.blurTexture.Update(*currentImage, m_second->m_perFrameContext);
     }
 
-    m_flipTexture.Draw(m_framebuffer.GetColorAttachmentTexture(m_currentFrameBuffer, 0), nullptr, true, false);
+    if (renderContext.touchRenderer != nullptr)
+    {
+        renderContext.touchRenderer->Draw(audioData, renderContext);
+    }
+
+    m_flipTexture.Draw(*renderContext.shaderCache, m_framebuffer.GetColorAttachmentTexture(m_currentFrameBuffer, 0), nullptr, true, false);
     SetMainTexture(m_flipTexture.Texture());
 
     DrawComposite();
@@ -131,7 +141,33 @@ auto DoublePreset::OutputTexture() const -> std::shared_ptr<Renderer::Texture>
 void DoublePreset::DrawInitialImage(const std::shared_ptr<Renderer::Texture>& image, const Renderer::RenderContext& renderContext)
 {
     SetSize(renderContext);
-    m_flipTexture.Draw(image, m_framebuffer, m_previousFrameBuffer);
+    m_flipTexture.Draw(*renderContext.shaderCache, image, m_framebuffer, m_previousFrameBuffer);
+}
+
+void DoublePreset::BindFramebuffer()
+{
+    if (m_framebuffer.Width() > 0 && m_framebuffer.Height() > 0)
+    {
+        m_framebuffer.BindDraw(m_previousFrameBuffer);
+    }
+}
+
+void DoublePreset::UpdateColorFormat(const Renderer::ColorFormat& colorFormat)
+{
+    bool changed = false;
+    for (int framebufferIndex = 0; framebufferIndex < 2; framebufferIndex++)
+    {
+        changed |= m_framebuffer.SetColorAttachmentFormat(framebufferIndex, 0, colorFormat.internalFormat, colorFormat.format, colorFormat.type);
+    }
+    m_flipTexture.SetColorFormat(colorFormat);
+    m_flipOutput.SetColorFormat(colorFormat);
+    m_first->m_state.blurTexture.SetColorFormat(colorFormat);
+    m_second->m_state.blurTexture.SetColorFormat(colorFormat);
+
+    if (changed)
+    {
+        m_isFirstFrame = true;
+    }
 }
 
 auto DoublePreset::SetSize(const Renderer::RenderContext& renderContext) -> bool
@@ -328,7 +364,7 @@ void DoublePreset::DrawComposite()
         classic.m_finalComposite.Draw(classic.m_state, second.m_perFrameContext);
 
         // These are still upside down.
-        m_flipOutput.Draw(m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), m_framebuffer, m_previousFrameBuffer, true, false);
+        m_flipOutput.Draw(*second.m_state.renderContext.shaderCache, m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0), m_framebuffer, m_previousFrameBuffer, true, false);
 
         m_framebuffer.BindRead(m_currentFrameBuffer);
         m_framebuffer.BindDraw(m_previousFrameBuffer);
