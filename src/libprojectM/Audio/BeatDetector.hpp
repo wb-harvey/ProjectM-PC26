@@ -4,8 +4,10 @@
  */
 #pragma once
 
-#include "FrameAudioData.hpp"
-#include "MilkdropFFT.hpp"
+#include "Audio/FrameAudioData.hpp"
+#include "Audio/MilkdropFFT.hpp"
+
+#include <projectM-4/projectM_cxx_export.h>
 
 #include <array>
 #include <cstddef>
@@ -22,7 +24,7 @@ namespace Audio {
  * Hits are sudden rises in the spectrum. The tempo is the interval at which the rises of the last seconds repeat best,
  * and the beats are then placed where most of the rises are. A sample rate of 44.1 kHz is assumed for the frequencies.
  */
-class BeatDetector
+class PROJECTM_CXX_EXPORT BeatDetector
 {
 public:
     using History = std::array<float, HistorySamples>;
