@@ -137,6 +137,15 @@ enum class UniformType : uint8_t
 };
 
 /**
+ * @brief The languages shaders can be written in.
+ */
+enum class ShaderLanguage : uint8_t
+{
+    GLSL, //!< OpenGL and OpenGL ES.
+    HLSL  //!< Direct3D 11.
+};
+
+/**
  * @brief Everything projectM needs from a graphics API.
  *
  * Objects are identified by numbers, 0 is never a valid object. Framebuffer 0 is the window. Like in OpenGL, bound
@@ -150,9 +159,24 @@ public:
     virtual ~Graphics() = default;
 
     /**
-     * @brief Returns the graphics API in use.
+     * @brief Returns the graphics API the current thread uses. This is OpenGL if no other was selected.
      */
     static auto Get() -> Graphics&;
+
+    /**
+     * @brief Selects the graphics API the current thread uses.
+     *
+     * Objects belong to the graphics API they were created with, which has to be selected again before using or
+     * deleting them.
+     * @param graphics The graphics API, or nullptr to use OpenGL.
+     * @return The previously selected one, or nullptr if it was OpenGL.
+     */
+    static auto MakeCurrent(Graphics* graphics) -> Graphics*;
+
+    /**
+     * @brief Returns the language of the shaders passed to CompileProgram().
+     */
+    virtual auto Language() const -> ShaderLanguage = 0;
 
     /**
      * @brief Checks if the graphics API is available, and new enough for projectM.

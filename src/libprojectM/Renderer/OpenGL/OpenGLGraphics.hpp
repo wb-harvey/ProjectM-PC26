@@ -17,6 +17,7 @@ namespace Renderer {
 class OpenGLGraphics : public Graphics
 {
 public:
+    auto Language() const -> ShaderLanguage override;
     void CheckRequirements() override;
     auto MaximumTextureSize() -> int override;
     auto CanRenderToHalfFloat() -> bool override;

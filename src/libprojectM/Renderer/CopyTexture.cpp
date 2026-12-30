@@ -34,6 +34,29 @@ void main(){
 
 )";
 
+static constexpr char CopyTextureVertexShaderHlsl[] = R"(
+float4x4 vertex_transformation;
+
+void main(float2 position : ATTRIBUTE0,
+          float2 tex_coord : ATTRIBUTE2,
+          out float2 fragment_tex_coord : TEXCOORD,
+          out float4 output_position : SV_Position)
+{
+    output_position = ClipPosition(mul(float4(position, 0.0, 1.0), vertex_transformation));
+    fragment_tex_coord = tex_coord;
+}
+)";
+
+static constexpr char CopyTextureFragmentShaderHlsl[] = R"(
+Texture2D texture_sampler;
+SamplerState texture_sampler_state;
+
+float4 main(float2 fragment_tex_coord : TEXCOORD) : SV_Target
+{
+    return texture_sampler.Sample(texture_sampler_state, fragment_tex_coord);
+}
+)";
+
 CopyTexture::CopyTexture()
     : m_mesh(VertexBufferUsage::StaticDraw, false, true)
 {
@@ -308,13 +331,16 @@ std::shared_ptr<Shader> CopyTexture::BindShader(ShaderCache& shaderCache)
 
     if (!shader)
     {
-        std::string vertexShader(Shader::VersionHeader());
-        std::string fragmentShader(Shader::VersionHeader());
-        vertexShader.append(CopyTextureVertexShader);
-        fragmentShader.append(CopyTextureFragmentShader);
-
         shader = std::make_shared<Shader>();
-        shader->CompileProgram(vertexShader, fragmentShader);
+        if (Graphics::Get().Language() == ShaderLanguage::HLSL)
+        {
+            shader->CompileProgram(CopyTextureVertexShaderHlsl, CopyTextureFragmentShaderHlsl);
+        }
+        else
+        {
+            shader->CompileProgram(std::string(Shader::VersionHeader()) + CopyTextureVertexShader,
+                                   std::string(Shader::VersionHeader()) + CopyTextureFragmentShader);
+        }
 
         m_shader = shader;
         shaderCache.Insert("copy_texture", shader);

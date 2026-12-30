@@ -62,6 +62,22 @@ void main() {
 }
 )";
 
+constexpr char touchVertexShaderHlsl[] = R"(
+float4 main(float2 vertex_position : ATTRIBUTE0) : SV_Position
+{
+    return ClipPosition(float4(vertex_position, 0.0, 1.0));
+}
+)";
+
+constexpr char touchFragmentShaderHlsl[] = R"(
+float4 draw_color;
+
+float4 main() : SV_Target
+{
+    return draw_color;
+}
+)";
+
 // Audio::PCM scales samples to [-128, +128], whereas legacy libprojectM PCM used [-2, +2].
 constexpr float legacyPcmScale = 1.0f / 64.0f;
 
@@ -175,13 +191,16 @@ auto TouchRenderer::BindShader(ShaderCache& shaderCache) -> std::shared_ptr<Shad
 
     if (!shader)
     {
-        std::string vertexSource(touchShaderVersion);
-        std::string fragmentSource(touchShaderVersion);
-        vertexSource.append(touchVertexShader);
-        fragmentSource.append(touchFragmentShader);
-
         shader = std::make_shared<Shader>();
-        shader->CompileProgram(vertexSource, fragmentSource);
+        if (Graphics::Get().Language() == ShaderLanguage::HLSL)
+        {
+            shader->CompileProgram(touchVertexShaderHlsl, touchFragmentShaderHlsl);
+        }
+        else
+        {
+            shader->CompileProgram(std::string(touchShaderVersion) + touchVertexShader,
+                                   std::string(touchShaderVersion) + touchFragmentShader);
+        }
 
         m_shader = shader;
         shaderCache.Insert("touch_waveform", shader);

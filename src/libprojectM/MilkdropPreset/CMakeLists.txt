@@ -14,6 +14,14 @@ set(SHADER_FILES
         Shaders/UntexturedDrawVertexShaderGlsl330.vert
         )
 
+# The same shaders for Direct3D 11. Found by their names.
+set(HLSL_SHADER_FILES
+        Shaders/TexturedDrawFragmentShaderHlsl50.frag
+        Shaders/TexturedDrawVertexShaderHlsl50.vert
+        Shaders/UntexturedDrawFragmentShaderHlsl50.frag
+        Shaders/UntexturedDrawVertexShaderHlsl50.vert
+        )
+
 string(REPLACE ";" "\\;" SHADER_FILES_ARG "${SHADER_FILES}")
 add_custom_command(OUTPUT
         ${CMAKE_CURRENT_BINARY_DIR}/MilkdropStaticShaders.cpp
@@ -29,6 +37,7 @@ add_custom_command(OUTPUT
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         DEPENDS # Files watched for changes:
         ${SHADER_FILES}
+        ${HLSL_SHADER_FILES}
         MilkdropStaticShaders.cpp.in
         MilkdropStaticShaders.hpp.in
         GenerateStaticShaders.cmake
@@ -36,6 +45,7 @@ add_custom_command(OUTPUT
 
 add_library(MilkdropPreset OBJECT
         ${SHADER_FILES}
+        ${HLSL_SHADER_FILES}
         ${CMAKE_CURRENT_BINARY_DIR}/MilkdropStaticShaders.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/MilkdropStaticShaders.hpp
         BlendPattern.cpp

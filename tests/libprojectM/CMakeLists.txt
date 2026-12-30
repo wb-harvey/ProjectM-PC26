@@ -61,6 +61,12 @@ add_executable(projectM-unittest
         $<TARGET_OBJECTS:projectM_main>
         )
 
+if(ENABLE_D3D11)
+    # Uses the software renderer of Windows, so no graphics card is needed.
+    target_sources(projectM-unittest PRIVATE D3D11GraphicsTest.cpp)
+    target_link_libraries(projectM-unittest PRIVATE d3d11)
+endif()
+
 target_compile_definitions(projectM-unittest
         PRIVATE
         PROJECTM_TEST_DATA_DIR="${CMAKE_CURRENT_LIST_DIR}/data"

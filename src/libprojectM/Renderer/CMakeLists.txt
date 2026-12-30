@@ -27,6 +27,7 @@ add_library(Renderer OBJECT
         FileScanner.hpp
         Framebuffer.cpp
         Framebuffer.hpp
+        Graphics.cpp
         Graphics.hpp
         IdleTextures.hpp
         Mesh.cpp
@@ -78,6 +79,14 @@ add_library(Renderer OBJECT
         Platform/DynamicLibrary_emscripten.cpp
         Platform/PlatformLibraryNames.hpp
 )
+
+if(ENABLE_D3D11)
+    target_sources(Renderer
+            PRIVATE
+            D3D11/D3D11Graphics.cpp
+            D3D11/D3D11Graphics.hpp
+            )
+endif()
 
 target_include_directories(Renderer
         PRIVATE

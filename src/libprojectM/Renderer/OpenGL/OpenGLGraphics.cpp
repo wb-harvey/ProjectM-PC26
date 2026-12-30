@@ -383,10 +383,9 @@ auto GetShaderLanguageVersion() -> GlslVersion
 
 } // namespace
 
-auto Graphics::Get() -> Graphics&
+auto OpenGLGraphics::Language() const -> ShaderLanguage
 {
-    static OpenGLGraphics graphics;
-    return graphics;
+    return ShaderLanguage::GLSL;
 }
 
 void OpenGLGraphics::CheckRequirements()

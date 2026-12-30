@@ -1,5 +1,7 @@
 #include "MilkdropStaticShaders.hpp"
 
+#include <Renderer/Graphics.hpp>
+
 #include <cstring>
 #include <stdexcept>
 
@@ -33,6 +35,16 @@ std::string MilkdropStaticShaders::AddVersionHeader(std::string shader_text)
     std::string MilkdropStaticShaders::Get##name()       \
     {                                              \
         return AddVersionHeader(k##name##Glsl330); \
+    }
+
+#define DECLARE_SHADER_ACCESSOR_WITH_HLSL(name)                                         \
+    std::string MilkdropStaticShaders::Get##name()                                      \
+    {                                                                                   \
+        if (Renderer::Graphics::Get().Language() == Renderer::ShaderLanguage::HLSL)     \
+        {                                                                               \
+            return k##name##Hlsl50;                                                     \
+        }                                                                               \
+        return AddVersionHeader(k##name##Glsl330);                                      \
     }
 
 #define DECLARE_SHADER_ACCESSOR_NO_HEADER(name) \
