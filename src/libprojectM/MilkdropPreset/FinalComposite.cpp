@@ -162,11 +162,13 @@ void FinalComposite::DrawBlended(const PresetState& presetState,
     Renderer::BlendMode::SetBlendActive(true);
     if (isFirstPreset)
     {
-        glBlendFuncSeparate(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ZERO, GL_ONE);
+        Renderer::BlendMode::SetBlendFunction(Renderer::BlendMode::Function::OneMinusSourceAlpha, Renderer::BlendMode::Function::SourceAlpha,
+                                              Renderer::BlendMode::Function::Zero, Renderer::BlendMode::Function::One);
     }
     else
     {
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        Renderer::BlendMode::SetBlendFunction(Renderer::BlendMode::Function::SourceAlpha, Renderer::BlendMode::Function::OneMinusSourceAlpha,
+                                              Renderer::BlendMode::Function::Zero, Renderer::BlendMode::Function::One);
     }
 
     DrawMesh(presetState, perFrameContext);

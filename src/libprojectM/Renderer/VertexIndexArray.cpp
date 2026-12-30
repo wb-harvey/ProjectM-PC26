@@ -5,28 +5,28 @@ namespace Renderer {
 
 VertexIndexArray::VertexIndexArray()
 {
-    glGenBuffers(1, &m_veabID);
+    m_veabID = Graphics::Get().CreateBuffer();
 }
 
 VertexIndexArray::VertexIndexArray(VertexBufferUsage usage)
     : m_vboUsage(usage)
 {
-    glGenBuffers(1, &m_veabID);
+    m_veabID = Graphics::Get().CreateBuffer();
 }
 
 VertexIndexArray::~VertexIndexArray()
 {
-    glDeleteBuffers(1, &m_veabID);
+    Graphics::Get().DeleteBuffer(m_veabID);
 }
 
 void VertexIndexArray::Bind() const
 {
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_veabID);
+    Graphics::Get().BindBuffer(BufferType::Indices, m_veabID);
 }
 
 void VertexIndexArray::Unbind()
 {
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    Graphics::Get().BindBuffer(BufferType::Indices, 0);
 }
 
 auto VertexIndexArray::Get() -> std::vector<uint32_t>&
@@ -98,11 +98,11 @@ void VertexIndexArray::Update()
 
     if (m_veabSize == m_indices.size())
     {
-        glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, static_cast<GLsizei>(sizeof(uint32_t) * m_indices.size()), m_indices.data());
+        Graphics::Get().UpdateBufferData(BufferType::Indices, sizeof(uint32_t) * m_indices.size(), m_indices.data());
     }
     else
     {
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizei>(sizeof(uint32_t) * m_indices.size()), m_indices.data(), VertexBufferUsageToGL(m_vboUsage));
+        Graphics::Get().SetBufferData(BufferType::Indices, sizeof(uint32_t) * m_indices.size(), m_indices.data(), m_vboUsage);
         m_veabSize = m_indices.size();
     }
 }

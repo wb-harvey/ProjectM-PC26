@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Renderer/OpenGL.h"
+#include "Renderer/Graphics.hpp"
 #include "Renderer/VertexBufferUsage.hpp"
 
 #include <cstddef>
@@ -158,7 +158,7 @@ public:
     auto operator[](size_t index) const -> const VT&;
 
 private:
-    GLuint m_vboID{};   //!< The ID of the OpenGL vertex buffer object.
+    uint32_t m_vboID{}; //!< The ID of the vertex buffer.
     size_t m_vboSize{}; //!< Stores the last number if items uploaded to the GPU.
 
     VertexBufferUsage m_vboUsage{VertexBufferUsage::StaticDraw}; //!< The buffer usage hint.
@@ -169,32 +169,32 @@ private:
 template<class VT>
 VertexBuffer<VT>::VertexBuffer()
 {
-    glGenBuffers(1, &m_vboID);
+    m_vboID = Graphics::Get().CreateBuffer();
 }
 
 template<class VT>
 VertexBuffer<VT>::VertexBuffer(VertexBufferUsage usage)
     : m_vboUsage(usage)
 {
-    glGenBuffers(1, &m_vboID);
+    m_vboID = Graphics::Get().CreateBuffer();
 }
 
 template<class VT>
 VertexBuffer<VT>::~VertexBuffer()
 {
-    glDeleteBuffers(1, &m_vboID);
+    Graphics::Get().DeleteBuffer(m_vboID);
 }
 
 template<class VT>
 void VertexBuffer<VT>::Bind() const
 {
-    glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
+    Graphics::Get().BindBuffer(BufferType::Vertices, m_vboID);
 }
 
 template<class VT>
 void VertexBuffer<VT>::Unbind()
 {
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    Graphics::Get().BindBuffer(BufferType::Vertices, 0);
 }
 
 template<class VT>
@@ -207,14 +207,7 @@ void VertexBuffer<VT>::InitializeAttributePointer(uint32_t attributeIndex) const
 template<class VT>
 void VertexBuffer<VT>::SetEnableAttributeArray(uint32_t attributeIndex, bool enable)
 {
-    if (enable)
-    {
-        glEnableVertexAttribArray(attributeIndex);
-    }
-    else
-    {
-        glDisableVertexAttribArray(attributeIndex);
-    }
+    Graphics::Get().EnableVertexAttribute(attributeIndex, enable);
 }
 
 template<class VT>
@@ -289,11 +282,11 @@ void VertexBuffer<VT>::Update()
 
     if (m_vboSize == m_vertices.size())
     {
-        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizei>(sizeof(VT) * m_vertices.size()), m_vertices.data());
+        Graphics::Get().UpdateBufferData(BufferType::Vertices, sizeof(VT) * m_vertices.size(), m_vertices.data());
     }
     else
     {
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizei>(sizeof(VT) * m_vertices.size()), m_vertices.data(), VertexBufferUsageToGL(m_vboUsage));
+        Graphics::Get().SetBufferData(BufferType::Vertices, sizeof(VT) * m_vertices.size(), m_vertices.data(), m_vboUsage);
         m_vboSize = m_vertices.size();
     }
 }

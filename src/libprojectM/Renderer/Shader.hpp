@@ -53,14 +53,6 @@ class Shader
 {
 public:
     /**
-     * GLSL version structure
-     */
-    struct GlslVersion {
-        int major{}; //!< Major OpenGL shading language version
-        int minor{}; //!< Minor OpenGL shading language version
-    };
-
-    /**
      * @brief Returns the GLSL version line for the OpenGL API projectM is built for.
      *
      * "#version 330" for OpenGL, "#version 300 es" for OpenGL ES, each followed by an empty line.
@@ -208,25 +200,8 @@ public:
      */
     void SetUniformMat4x4(const char* uniform, const glm::mat4x4& values) const;
 
-    /**
-     * @brief Parses the shading language version string returned from OpenGL.
-     * If this function does not return a good version (e.g. "major" not >0), then OpenGL is probably
-     * not properly initialized or the context not made current.
-     * @return The parsed version, or {0,0} if the version could not be parsed.
-     */
-    static auto GetShaderLanguageVersion() -> GlslVersion;
-
 private:
-    /**
-     * @brief Compiles a single shader.
-     * @throws ShaderException Thrown if compilation of the shader failed.
-     * @param source The shader source.
-     * @param type The shader type, e.g. GL_VERTEX_SHADER.
-     * @return The shader ID.
-     */
-    auto CompileShader(const std::string& source, GLenum type) -> GLuint;
-
-    GLuint m_shaderProgram{}; //!< The program ID.
+    uint32_t m_shaderProgram{}; //!< The program ID.
 };
 
 } // namespace Renderer

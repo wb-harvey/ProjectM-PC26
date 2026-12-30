@@ -72,7 +72,7 @@ private:
 
     Mesh m_mesh;                                                                                      //!< The mesh used to draw the transition effect.
     std::shared_ptr<Shader> m_transitionShader;                                                       //!< The compiled shader used for this transition.
-    std::shared_ptr<Sampler> m_presetSampler{std::make_shared<Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR)}; //!< Sampler for preset textures. Uses bilinear interpolation and no repeat.
+    std::shared_ptr<Sampler> m_presetSampler{std::make_shared<Sampler>(TextureWrap::ClampToEdge, TextureFilter::Linear)}; //!< Sampler for preset textures. Uses bilinear interpolation and no repeat.
 
     double m_durationSeconds{3.0};  //!< Transition duration in seconds.
     double m_transitionStartTime{}; //!< Start time of this transition. Duration is measured from this point.

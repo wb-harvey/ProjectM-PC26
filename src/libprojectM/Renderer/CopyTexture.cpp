@@ -198,7 +198,7 @@ void CopyTexture::Draw(ShaderCache& shaderCache,
 }
 
 void CopyTexture::Draw(ShaderCache& shaderCache,
-                       GLuint originalTexture,
+                       uint32_t originalTexture,
                        int viewportWidth, int viewportHeight,
                        int left, int top, int width, int height)
 {
@@ -219,8 +219,7 @@ void CopyTexture::Draw(ShaderCache& shaderCache,
     m_height = viewportHeight;
 
     // Draw from original texture
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, originalTexture);
+    Graphics::Get().BindTexture(0, TextureType::Texture2D, originalTexture);
     Copy(shaderCache, left, top, width, height);
 
     m_width = oldWidth;
@@ -232,9 +231,9 @@ auto CopyTexture::Texture() -> std::shared_ptr<class Texture>
     return m_framebuffer.GetColorAttachmentTexture(0, 0);
 }
 
-void CopyTexture::SetColorFormat(const ColorFormat& colorFormat)
+void CopyTexture::SetColorFormat(ColorFormat colorFormat)
 {
-    m_framebuffer.SetColorAttachmentFormat(0, 0, colorFormat.internalFormat, colorFormat.format, colorFormat.type);
+    m_framebuffer.SetColorAttachmentFormat(0, 0, colorFormat);
 }
 
 void CopyTexture::UpdateTextureSize(int width, int height)
@@ -268,7 +267,7 @@ void CopyTexture::Copy(ShaderCache& shaderCache,
 
     m_mesh.Draw();
 
-    glBindTexture(GL_TEXTURE_2D, 0);
+    Graphics::Get().BindTexture(0, TextureType::Texture2D, 0);
     Mesh::Unbind();
     Sampler::Unbind(0);
     Shader::Unbind();

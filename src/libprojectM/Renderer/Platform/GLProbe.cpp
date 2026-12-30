@@ -1,6 +1,6 @@
 #include "GLProbe.hpp"
 
-#include "../OpenGL.h"
+#include "../OpenGL/OpenGL.h"
 #include "DynamicLibrary.hpp"
 #include "GLResolver.hpp"
 

@@ -87,7 +87,7 @@ public:
      * @param height Height on the target texture in screen coordinates. Use a negative value to flip horizontally.
      */
     void Draw(ShaderCache& shaderCache,
-              GLuint originalTexture,
+              uint32_t originalTexture,
               int viewportWidth, int viewportHeight,
               int left, int top, int width, int height);
 
@@ -103,7 +103,7 @@ public:
      * Reallocates the texture if the format differs from the current one.
      * @param colorFormat The new format of the internal texture.
      */
-    void SetColorFormat(const ColorFormat& colorFormat);
+    void SetColorFormat(ColorFormat colorFormat);
 
 private:
     /**
@@ -120,7 +120,7 @@ private:
     Mesh m_mesh;
     std::weak_ptr<Shader> m_shader;                  //!< Simple textured shader
     Framebuffer m_framebuffer{1};                    //!< Framebuffer for drawing the flipped texture
-    Sampler m_sampler{GL_CLAMP_TO_EDGE, GL_NEAREST}; //!< Texture sampler settings
+    Sampler m_sampler{TextureWrap::ClampToEdge, TextureFilter::Nearest}; //!< Texture sampler settings
 
     int m_width{};  //!< Last known framebuffer/texture width
     int m_height{}; //!< Last known framebuffer/texture height

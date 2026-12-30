@@ -4,7 +4,7 @@
 */
 #pragma once
 
-#include <Renderer/OpenGL.h>
+#include "Renderer/Graphics.hpp"
 
 #include <memory>
 
@@ -35,7 +35,7 @@ public:
      * @param wrapMode
      * @param filterMode
      */
-    Sampler(GLint wrapMode, GLint filterMode);
+    Sampler(TextureWrap wrapMode, TextureFilter filterMode);
 
     Sampler(Sampler&& other) = default;
     auto operator=(Sampler&& other) -> Sampler& = default;
@@ -46,42 +46,42 @@ public:
      * @brief Binds the sampler to the given texture unit.
      * @param unit The texture unit to bind the current sampler to.
      */
-    void Bind(GLuint unit) const;
+    void Bind(int unit) const;
 
     /**
      * @brief Unbinds a previously bound sampler from the given texture unit.
      * @param unit The texture unit to unbind the sampler from.
      */
-    static void Unbind(GLuint unit);
+    static void Unbind(int unit);
 
     /**
      * @brief Returns the sampler wrap mode.
      * @return The sampler texture wrap mode.
      */
-    auto WrapMode() const -> GLint;
+    auto WrapMode() const -> TextureWrap;
 
     /**
      * @brief Sets a new wrap mode for this sampler.
      * @param wrapMode the new wrap mode.
      */
-    void WrapMode(GLint wrapMode);
+    void WrapMode(TextureWrap wrapMode);
 
     /**
      * @brief Returns the sampler filter mode.
      * @return The sampler filter mode.
      */
-    auto FilterMode() const -> GLint;
+    auto FilterMode() const -> TextureFilter;
 
     /**
      * @brief Sets a new filter mode for this sampler.
      * @param filterMode the new filter mode.
      */
-    void FilterMode(GLint filterMode);
+    void FilterMode(TextureFilter filterMode);
 
 private:
-    GLuint m_samplerId{0}; //!< the OpenGL Sampler name/ID.
-    GLint m_wrapMode{0}; //!< The texture wrap mode.
-    GLint m_filterMode{0}; //!< The texture filtering mode.
+    uint32_t m_samplerId{0}; //!< The sampler ID.
+    TextureWrap m_wrapMode{}; //!< The texture wrap mode.
+    TextureFilter m_filterMode{}; //!< The texture filtering mode.
 };
 
 } // namespace Renderer

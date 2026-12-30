@@ -75,16 +75,14 @@ void MotionVectors::Draw(const PerFrameContext& presetPerFrameContext, std::shar
 
     motionTexture->Bind(0, m_sampler);
 
-    glVertexAttrib4f(1,
-                     Renderer::Color::Modulo(*presetPerFrameContext.mv_r),
-                     Renderer::Color::Modulo(*presetPerFrameContext.mv_g),
-                     Renderer::Color::Modulo(*presetPerFrameContext.mv_b),
-                     Renderer::Color::Modulo(*presetPerFrameContext.mv_a));
+    Renderer::Graphics::Get().SetVertexAttributeValue(1,
+                                                      Renderer::Color::Modulo(*presetPerFrameContext.mv_r),
+                                                      Renderer::Color::Modulo(*presetPerFrameContext.mv_g),
+                                                      Renderer::Color::Modulo(*presetPerFrameContext.mv_b),
+                                                      Renderer::Color::Modulo(*presetPerFrameContext.mv_a));
 
-    glLineWidth(1);
-#ifndef USE_GLES
-    glEnable(GL_LINE_SMOOTH);
-#endif
+    Renderer::Graphics::Get().SetLineWidth(1.0f);
+    Renderer::Graphics::Get().SetLineSmoothing(true);
 
     auto& lineVertices = m_motionVectorMesh.Vertices();
 
@@ -116,9 +114,7 @@ void MotionVectors::Draw(const PerFrameContext& presetPerFrameContext, std::shar
     Renderer::Mesh::Unbind();
     Renderer::Shader::Unbind();
 
-#ifndef USE_GLES
-    glDisable(GL_LINE_SMOOTH);
-#endif
+    Renderer::Graphics::Get().SetLineSmoothing(false);
 
     Renderer::BlendMode::SetBlendActive(false);
 }

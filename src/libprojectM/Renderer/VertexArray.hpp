@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Renderer/OpenGL.h"
+#include "Renderer/Graphics.hpp"
 
 namespace libprojectM {
 namespace Renderer {
@@ -17,7 +17,7 @@ public:
      */
     VertexArray()
     {
-        glGenVertexArrays(1, &m_vaoID);
+        m_vaoID = Graphics::Get().CreateVertexArray();
     }
 
     /**
@@ -25,7 +25,7 @@ public:
      */
     virtual ~VertexArray()
     {
-        glDeleteVertexArrays(1, &m_vaoID);
+        Graphics::Get().DeleteVertexArray(m_vaoID);
         m_vaoID = 0;
     }
 
@@ -34,7 +34,7 @@ public:
      */
     void Bind() const
     {
-        glBindVertexArray(m_vaoID);
+        Graphics::Get().BindVertexArray(m_vaoID);
     }
 
     /**
@@ -42,11 +42,11 @@ public:
      */
     static void Unbind()
     {
-        glBindVertexArray(0);
+        Graphics::Get().BindVertexArray(0);
     }
 
 private:
-    GLuint m_vaoID{0}; //!< The vertex array object ID for this mesh's vertex data.
+    uint32_t m_vaoID{0}; //!< The vertex array object ID for this mesh's vertex data.
 
 };
 

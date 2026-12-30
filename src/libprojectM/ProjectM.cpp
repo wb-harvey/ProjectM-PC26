@@ -29,6 +29,7 @@
 #include <Audio/PCM.hpp>
 
 #include <Renderer/CopyTexture.hpp>
+#include <Renderer/Graphics.hpp>
 #include <Renderer/PresetTransition.hpp>
 #include <Renderer/ShaderCache.hpp>
 #include <Renderer/TextureManager.hpp>
@@ -132,7 +133,7 @@ void ProjectM::RenderFrame(uint32_t targetFramebufferObject /*= 0*/)
         m_transition.reset();
         m_transitioningPreset.reset();
         m_activePreset.reset();
-        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(targetFramebufferObject));
+        Renderer::Graphics::Get().BindFramebuffer(Renderer::FramebufferTarget::ReadAndDraw, targetFramebufferObject);
         PresetSwitchFailedEvent("", ex.what());
     }
 }
@@ -140,7 +141,7 @@ void ProjectM::RenderFrame(uint32_t targetFramebufferObject /*= 0*/)
 void ProjectM::RenderPresets(uint32_t targetFramebufferObject)
 {
     // Internal images are rendered with the color depth of the target framebuffer.
-    m_targetColorBits = QueryColorBits(targetFramebufferObject);
+    m_targetColorBits = Renderer::Graphics::Get().FramebufferColorBits(targetFramebufferObject);
 
     // Update FPS and other timer values.
     m_timeKeeper->UpdateTimers();
@@ -215,19 +216,8 @@ void ProjectM::RenderPresets(uint32_t targetFramebufferObject)
         m_touchRenderer->Clear();
     }
 
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(targetFramebufferObject));
-    glViewport(0, 0, renderContext.viewportSizeX, renderContext.viewportSizeY);
-
-#ifdef USE_GLES
-    // On WebGL2 / Chrome ANGLE, the default framebuffer's draw buffer must
-    // be explicitly set to GL_BACK after preset rendering, which may leave
-    // per-FBO draw buffer state that leaks into FBO 0 on some drivers.
-    if (targetFramebufferObject == 0)
-    {
-        GLenum backBuf = GL_BACK;
-        glDrawBuffers(1, &backBuf);
-    }
-#endif
+    Renderer::Graphics::Get().BindOutputFramebuffer(targetFramebufferObject);
+    Renderer::Graphics::Get().SetViewport(0, 0, renderContext.viewportSizeX, renderContext.viewportSizeY);
 
     if (m_transition != nullptr && m_transitioningPreset != nullptr)
     {
@@ -247,38 +237,10 @@ void ProjectM::RenderPresets(uint32_t targetFramebufferObject)
     m_previousFrameVolume = audioData.vol;
 }
 
-auto ProjectM::QueryColorBits(uint32_t framebufferObject) -> int
-{
-    GLint previousFramebuffer{};
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousFramebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(framebufferObject));
-
-    // The default framebuffer's color buffer has a different name in OpenGL and OpenGL ES.
-#ifdef USE_GLES
-    const GLenum defaultColorBuffer = GL_BACK;
-#else
-    const GLenum defaultColorBuffer = GL_BACK_LEFT;
-#endif
-    const GLenum attachment = framebufferObject == 0 ? defaultColorBuffer : GL_COLOR_ATTACHMENT0;
-
-    // The size can only be queried if there is a color buffer.
-    GLint objectType{GL_NONE};
-    GLint redBits{};
-    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &objectType);
-    if (objectType != GL_NONE)
-    {
-        glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE, &redBits);
-    }
-
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previousFramebuffer));
-
-    return redBits > 8 ? redBits : 8;
-}
-
 void ProjectM::Initialize()
 {
-    // Check OpenGL first before allocating any additional memory.
-    CheckGLSLVersion();
+    // Check the graphics API first before allocating any additional memory.
+    Renderer::Graphics::Get().CheckRequirements();
 
     m_timeKeeper = std::make_unique<TimeKeeper>(m_presetDuration,
                                                 m_softCutDuration,
@@ -301,33 +263,6 @@ void ProjectM::Initialize()
     LoadIdlePreset();
 
     m_timeKeeper->StartPreset();
-}
-
-void ProjectM::CheckGLSLVersion()
-{
-    auto glslVersion = Renderer::Shader::GetShaderLanguageVersion();
-
-    if (glslVersion.major == 0)
-    {
-        std::string error = "Could not retrieve OpenGL shader language version. Is OpenGL available and the context initialized?";
-        LOG_FATAL(error);
-        throw std::runtime_error(error);
-    }
-#ifdef USE_GLES
-    if (glslVersion.major < 3)
-    {
-        std::string error = "OpenGL ES shading language version 3.00 or higher is required, but the current context only provides version " + std::to_string(glslVersion.major) + "." + std::to_string(glslVersion.minor) + ".";
-        LOG_FATAL(error);
-        throw std::runtime_error(error);
-    }
-#else
-    if (glslVersion.major < 3 || (glslVersion.major == 3 && glslVersion.minor < 30))
-    {
-        std::string error = "OpenGL shading language version 3.30 or higher is required, but the current context only provides version " + std::to_string(glslVersion.major) + "." + std::to_string(glslVersion.minor) + ".";
-        LOG_FATAL(error);
-        throw std::runtime_error(error);
-    }
-#endif
 }
 
 void ProjectM::LoadIdlePreset()

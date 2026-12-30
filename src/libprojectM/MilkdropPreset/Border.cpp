@@ -53,11 +53,11 @@ void Border::Draw(const PerFrameContext& presetPerFrameContext)
         if (a > 0.001f)
         {
             // Values outside of 0..1 wrap around in Milkdrop, some presets rely on it.
-            glVertexAttrib4f(1,
-                             Renderer::Color::Modulo(r),
-                             Renderer::Color::Modulo(g),
-                             Renderer::Color::Modulo(b),
-                             Renderer::Color::Modulo(a));
+            Renderer::Graphics::Get().SetVertexAttributeValue(1,
+                                                              Renderer::Color::Modulo(r),
+                                                              Renderer::Color::Modulo(g),
+                                                              Renderer::Color::Modulo(b),
+                                                              Renderer::Color::Modulo(a));
 
             float innerRadius = (border == 0) ? 1.0f - outerBorderSize : 1.0f - outerBorderSize - innerBorderSize;
             float outerRadius = (border == 0) ? 1.0f : 1.0f - outerBorderSize;

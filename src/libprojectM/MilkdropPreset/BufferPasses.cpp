@@ -50,10 +50,10 @@ void BufferPasses::LoadShaders(PresetState& presetState)
 
         if (buffer.shader)
         {
-            GLint const internalFormat = settings.format == 32 ? GL_RGBA32F : GL_RGBA16F;
+            auto const format = settings.format == 32 ? Renderer::ColorFormat::RGBA32F : Renderer::ColorFormat::RGBA16F;
             buffer.framebuffer = std::make_unique<Renderer::Framebuffer>(2);
-            buffer.framebuffer->CreateColorAttachment(0, 0, internalFormat, GL_RGBA, GL_FLOAT);
-            buffer.framebuffer->CreateColorAttachment(1, 0, internalFormat, GL_RGBA, GL_FLOAT);
+            buffer.framebuffer->CreateColorAttachment(0, 0, format);
+            buffer.framebuffer->CreateColorAttachment(1, 0, format);
         }
     }
     Renderer::Framebuffer::Unbind();
@@ -106,7 +106,7 @@ void BufferPasses::Draw(PresetState& presetState, const PerFrameContext& perFram
         }
 
         buffer.framebuffer->Bind(image);
-        glViewport(0, 0, texture->Width(), texture->Height());
+        Renderer::Graphics::Get().SetViewport(0, 0, texture->Width(), texture->Height());
         Renderer::BlendMode::SetBlendActive(false);
 
         buffer.shader->LoadVariables(presetState, perFrameContext);
@@ -117,9 +117,7 @@ void BufferPasses::Draw(PresetState& presetState, const PerFrameContext& perFram
 
         if (presetState.buffers.at(index).mipmap)
         {
-            texture->Bind(0);
-            glGenerateMipmap(GL_TEXTURE_2D);
-            texture->Unbind(0);
+            texture->GenerateMipmaps();
         }
 
         // From here on, all shaders read the new image.
@@ -128,7 +126,7 @@ void BufferPasses::Draw(PresetState& presetState, const PerFrameContext& perFram
     }
 
     Renderer::Shader::Unbind();
-    glViewport(0, 0, presetState.renderContext.viewportSizeX, presetState.renderContext.viewportSizeY);
+    Renderer::Graphics::Get().SetViewport(0, 0, presetState.renderContext.viewportSizeX, presetState.renderContext.viewportSizeY);
 }
 
 auto BufferPasses::ScaledSize(int viewportSize, float scale, int maximum) -> int
@@ -147,7 +145,7 @@ void BufferPasses::UpdateSize(PresetState& presetState)
         return;
     }
 
-    GLint maximum{0};
+    int maximum{0};
     for (size_t index = 0; index < m_buffers.size(); index++)
     {
         auto& buffer = m_buffers.at(index);
@@ -159,7 +157,7 @@ void BufferPasses::UpdateSize(PresetState& presetState)
 
         if (maximum == 0)
         {
-            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
+            maximum = Renderer::Graphics::Get().MaximumTextureSize();
         }
 
         if (!buffer.framebuffer->SetSize(ScaledSize(context.viewportSizeX, settings.scale, maximum),
@@ -168,26 +166,21 @@ void BufferPasses::UpdateSize(PresetState& presetState)
             continue;
         }
 
-        GLfloat clearColor[4];
-        glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
-        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
         for (int image = 0; image < 2; image++)
         {
             buffer.framebuffer->Bind(image);
-            glClear(GL_COLOR_BUFFER_BIT);
+            Renderer::Graphics::Get().Clear(0.0f, 0.0f, 0.0f, 0.0f);
 
-            buffer.framebuffer->GetColorAttachmentTexture(image, 0)->Bind(0);
+            auto const texture = buffer.framebuffer->GetColorAttachmentTexture(image, 0);
             if (settings.mipmap)
             {
-                glGenerateMipmap(GL_TEXTURE_2D);
+                texture->GenerateMipmaps();
             }
             else
             {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+                texture->DisableMipmaps();
             }
-            glBindTexture(GL_TEXTURE_2D, 0);
         }
-        glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
         Renderer::Framebuffer::Unbind();
 
         buffer.lastImage = 0;

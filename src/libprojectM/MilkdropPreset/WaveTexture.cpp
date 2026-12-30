@@ -12,9 +12,9 @@ void WaveTexture::Require()
         return;
     }
 
-    m_texture = std::make_shared<Renderer::Texture>("wave", GL_TEXTURE_2D, Audio::WaveformSamples, 2, 0,
-                                                    GL_R16F, GL_RED, GL_FLOAT, false);
-    m_sampler = std::make_shared<Renderer::Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR);
+    m_texture = std::make_shared<Renderer::Texture>("wave", Renderer::TextureType::Texture2D, Audio::WaveformSamples, 2, 0,
+                                                    Renderer::ColorFormat::R16F, false);
+    m_sampler = std::make_shared<Renderer::Sampler>(Renderer::TextureWrap::ClampToEdge, Renderer::TextureFilter::Linear);
 
     // The new texture has undefined contents.
     Update({});
@@ -35,9 +35,7 @@ void WaveTexture::Update(const Audio::FrameAudioData& audioData)
         samples[i + Audio::WaveformSamples] = audioData.waveformRight[i] / 128.0f;
     }
 
-    m_texture->Bind(0);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_texture->Width(), 2, GL_RED, GL_FLOAT, samples.data());
-    m_texture->Unbind(0);
+    m_texture->UpdateRegion(0, 0, m_texture->Width(), 2, samples.data());
 }
 
 auto WaveTexture::Texture() const -> std::shared_ptr<Renderer::Texture>

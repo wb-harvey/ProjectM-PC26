@@ -1,12 +1,12 @@
 #pragma once
 
-#include <Renderer/OpenGL.h>
+#include "Renderer/Graphics.hpp"
 
 namespace libprojectM {
 namespace Renderer {
 
 /**
- * A simple wrapper class around OpenGL's blend mode functionality.
+ * A simple wrapper class around the blend mode functionality of the graphics API.
  */
 class BlendMode
 {
@@ -15,28 +15,7 @@ public:
      * Available blend functions.
      * @see https://registry.khronos.org/OpenGL-Refpages/gl4/html/glBlendFunc.xhtml
      */
-    enum class Function : int
-    {
-        Zero,
-        One,
-        SourceColor,
-        OneMinusSourceColor,
-        DestinationColor,
-        OneMinusDestinationColor,
-        SourceAlpha,
-        OneMinusSourceAlpha,
-        DestinationAlpha,
-        OneMinusDestinationAlpha,
-        ConstantColor,
-        OneMinusConstantColor,
-        ConstantAlpha,
-        OneMinusConstantAlpha,
-        SourceAlphaSaturate,
-        Source1Color,
-        OneMinusSource1Color,
-        Source1Alpha,
-        OneMinusSource1Alpha
-    };
+    using Function = BlendFunction;
 
     BlendMode() = delete;
 
@@ -62,13 +41,14 @@ public:
      */
     static void SetBlendFunction(Function srcFunc, Function dstFunc);
 
-private:
     /**
-     * Translates the Function enum values into OpenGL constants.
-     * @param func The blend function to translate.
-     * @return the OpenGL constant for the given blend function.
+     * Sets separate blend functions for the colors and the alpha channel.
+     * @param srcFunc The blend function to determine the source color.
+     * @param dstFunc The blend function to determine the destination color.
+     * @param srcAlphaFunc The blend function to determine the source alpha value.
+     * @param dstAlphaFunc The blend function to determine the destination alpha value.
      */
-    static GLuint FunctionToGL(Function func);
+    static void SetBlendFunction(Function srcFunc, Function dstFunc, Function srcAlphaFunc, Function dstAlphaFunc);
 };
 
 } // namespace Renderer

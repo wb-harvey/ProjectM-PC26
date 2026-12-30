@@ -331,20 +331,11 @@ private:
 
     void RenderPresets(uint32_t targetFramebufferObject);
 
-    void CheckGLSLVersion();
-
     void StartPresetTransition(std::unique_ptr<Preset>&& preset, bool hardCut);
 
     void LoadIdlePreset();
 
     auto GetRenderContext() -> Renderer::RenderContext;
-
-    /**
-     * @brief Returns the bits per color channel of a framebuffer's first color buffer.
-     * @param framebufferObject The framebuffer object ID, 0 for the default framebuffer.
-     * @return The number of red bits, or 8 if it can't be determined.
-     */
-    static auto QueryColorBits(uint32_t framebufferObject) -> int;
 
     uint32_t m_meshX{32};            //!< Per-point mesh horizontal resolution.
     uint32_t m_meshY{24};            //!< Per-point mesh vertical resolution.

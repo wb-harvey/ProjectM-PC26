@@ -6,37 +6,33 @@ namespace libprojectM {
 namespace Renderer {
 
 Texture::Texture(std::string name, const int width, const int height, const bool isUserTexture)
-    : m_target(GL_TEXTURE_2D)
+    : m_type(TextureType::Texture2D)
     , m_name(std::move(name))
     , m_width(width)
     , m_height(height)
     , m_isUserTexture(isUserTexture)
-    , m_internalFormat(GL_RGB)
-    , m_format(GL_RGB)
-    , m_type(GL_UNSIGNED_BYTE)
+    , m_format(ColorFormat::RGB8)
 {
     CreateNewTexture();
 }
 
-Texture::Texture(std::string name, GLenum target, int width, int height, int depth,
-                 GLint internalFormat, GLenum format, GLenum type, bool isUserTexture)
-    : m_target(target)
+Texture::Texture(std::string name, TextureType type, int width, int height, int depth,
+                 ColorFormat format, bool isUserTexture)
+    : m_type(type)
     , m_name(std::move(name))
     , m_width(width)
     , m_height(height)
     , m_depth(depth)
     , m_isUserTexture(isUserTexture)
-    , m_internalFormat(internalFormat)
     , m_format(format)
-    , m_type(type)
 {
     CreateNewTexture();
 }
 
-Texture::Texture(std::string name, const GLuint texID, const GLenum target,
+Texture::Texture(std::string name, const uint32_t texID, const TextureType type,
                  const int width, const int height, const bool isUserTexture, const bool owned)
     : m_textureId(texID)
-    , m_target(target)
+    , m_type(type)
     , m_name(std::move(name))
     , m_width(width)
     , m_height(height)
@@ -45,18 +41,16 @@ Texture::Texture(std::string name, const GLuint texID, const GLenum target,
 {
 }
 
-Texture::Texture(std::string name, const void* data, GLenum target, int width, int height, int depth, GLint internalFormat, GLenum format, GLenum type, bool isUserTexture)
-    : m_target(target)
+Texture::Texture(std::string name, const void* data, TextureType type, int width, int height, int depth, ColorFormat format, bool isUserTexture)
+    : m_type(type)
     , m_name(std::move(name))
     , m_width(width)
     , m_height(height)
     , m_depth(depth)
     , m_isUserTexture(isUserTexture)
-    , m_internalFormat(internalFormat)
     , m_format(format)
-    , m_type(type)
 {
-    glGenTextures(1, &m_textureId);
+    m_textureId = Graphics::Get().CreateTexture();
     Update(data);
 }
 
@@ -64,15 +58,14 @@ Texture::~Texture()
 {
     if (m_textureId > 0 && m_owned)
     {
-        glDeleteTextures(1, &m_textureId);
+        Graphics::Get().DeleteTexture(m_textureId);
         m_textureId = 0;
     }
 }
 
-void Texture::Bind(GLint slot, const Sampler::Ptr& sampler) const
+void Texture::Bind(int slot, const Sampler::Ptr& sampler) const
 {
-    glActiveTexture(GL_TEXTURE0 + slot);
-    glBindTexture(m_target, m_textureId);
+    Graphics::Get().BindTexture(slot, m_type, m_textureId);
 
     if (sampler)
     {
@@ -80,13 +73,12 @@ void Texture::Bind(GLint slot, const Sampler::Ptr& sampler) const
     }
 }
 
-void Texture::Unbind(GLint slot) const
+void Texture::Unbind(int slot) const
 {
-    glActiveTexture(GL_TEXTURE0 + slot);
-    glBindTexture(m_target, 0);
+    Graphics::Get().BindTexture(slot, m_type, 0);
 }
 
-auto Texture::TextureID() const -> GLuint
+auto Texture::TextureID() const -> uint32_t
 {
     return m_textureId;
 }
@@ -96,9 +88,9 @@ auto Texture::Name() const -> const std::string&
     return m_name;
 }
 
-auto Texture::Type() const -> GLenum
+auto Texture::Type() const -> TextureType
 {
-    return m_target;
+    return m_type;
 }
 
 auto Texture::Width() const -> int
@@ -128,48 +120,33 @@ auto Texture::Empty() const -> bool
 
 void Texture::Update(const void* data) const
 {
-    // Pixel data passed to projectM is tightly packed, but the default unpack alignment is 4 bytes per row.
-    // With 3-channel (or 1/2-channel) data and a width that isn't a multiple of 4, GL would expect padded rows,
-    // skewing the image and reading past the end of the buffer.
-    GLint previousUnpackAlignment{4};
-    glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousUnpackAlignment);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    Graphics::Get().SetTextureImage(m_textureId, m_type, m_format, m_width, m_height, m_depth, data);
+}
 
-    glBindTexture(m_target, m_textureId);
-    switch (m_target)
-    {
-        case GL_TEXTURE_2D:
-            glTexImage2D(m_target, 0, m_internalFormat, m_width, m_height, 0, m_format, m_type, data);
-            break;
-        case GL_TEXTURE_3D:
-            glTexImage3D(m_target, 0, m_internalFormat, m_width, m_height, m_depth, 0, m_format, m_type, data);
-            break;
-        default:
-            // Unsupported, do nothing.
-            break;
-    }
-    glBindTexture(m_target, 0);
+void Texture::UpdateRegion(int x, int y, int width, int height, const void* data) const
+{
+    Graphics::Get().UpdateTextureImage(m_textureId, m_format, x, y, width, height, data);
+}
 
-    glPixelStorei(GL_UNPACK_ALIGNMENT, previousUnpackAlignment);
+void Texture::GenerateMipmaps() const
+{
+    Graphics::Get().GenerateMipmaps(m_textureId, m_type);
+}
+
+void Texture::DisableMipmaps() const
+{
+    Graphics::Get().DisableMipmaps(m_textureId, m_type);
+}
+
+void Texture::SetSampling(TextureWrap wrap, TextureFilter filter) const
+{
+    Graphics::Get().SetTextureSampling(m_textureId, m_type, wrap, filter);
 }
 
 void Texture::CreateNewTexture()
 {
-    glGenTextures(1, &m_textureId);
-    glBindTexture(m_target, m_textureId);
-    switch (m_target)
-    {
-        case GL_TEXTURE_2D:
-            glTexImage2D(m_target, 0, m_internalFormat, m_width, m_height, 0, m_format, m_type, nullptr);
-            break;
-        case GL_TEXTURE_3D:
-            glTexImage3D(m_target, 0, m_internalFormat, m_width, m_height, m_depth, 0, m_format, m_type, nullptr);
-            break;
-        default:
-            // Unsupported, do nothing.
-            break;
-    }
-    glBindTexture(m_target, 0);
+    m_textureId = Graphics::Get().CreateTexture();
+    Graphics::Get().SetTextureImage(m_textureId, m_type, m_format, m_width, m_height, m_depth, nullptr);
 }
 
 } // namespace Renderer

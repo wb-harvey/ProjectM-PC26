@@ -22,7 +22,6 @@
 
 #include <Audio/AudioConstants.hpp>
 #include <Renderer/BlendMode.hpp>
-#include <Renderer/OpenGL.h>
 #include <Renderer/ShaderCache.hpp>
 
 #include <glm/vec4.hpp>
@@ -202,21 +201,18 @@ void TouchRenderer::DrawLineMesh(std::vector<Point>& vertices,
         return;
     }
 
-#ifndef USE_GLES
-    glDisable(GL_LINE_SMOOTH);
-#endif
+    Graphics::Get().SetLineSmoothing(false);
 
-    GLfloat lineWidthRange[2] = {1.0f, 1.0f};
-    glGetFloatv(GL_ALIASED_LINE_WIDTH_RANGE, lineWidthRange);
+    auto const lineWidthRange = Graphics::Get().LineWidthRange();
 
-    const float clampedLineWidth = std::max(lineWidthRange[0], std::min(desiredLineWidth, lineWidthRange[1]));
-    glLineWidth(clampedLineWidth);
+    const float clampedLineWidth = std::max(lineWidthRange.first, std::min(desiredLineWidth, lineWidthRange.second));
+    Graphics::Get().SetLineWidth(clampedLineWidth);
 
     m_mesh.SetRenderPrimitiveType(primitiveType);
 
-    // If hardware caps glLineWidth below what was requested, draw 4 pixel-offset passes
+    // If hardware caps the line width below what was requested, draw 4 pixel-offset passes
     // (same technique as MilkdropPreset::Waveform thick lines).
-    const int iterations = (desiredLineWidth > lineWidthRange[1] + 0.5f) ? 4 : 1;
+    const int iterations = (desiredLineWidth > lineWidthRange.second + 0.5f) ? 4 : 1;
     const float incrementX = 2.0f / static_cast<float>(renderContext.viewportSizeX);
     const float incrementY = 2.0f / static_cast<float>(renderContext.viewportSizeY);
 
@@ -401,7 +397,7 @@ void TouchRenderer::Draw(const Audio::FrameAudioData& audioData, const RenderCon
         DrawMultiTouch(points, audioData, renderContext, *shader);
     }
 
-    glLineWidth(1.0f);
+    Graphics::Get().SetLineWidth(1.0f);
     Mesh::Unbind();
     Shader::Unbind();
     BlendMode::SetBlendActive(false);

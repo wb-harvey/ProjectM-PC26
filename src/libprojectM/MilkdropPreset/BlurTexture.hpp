@@ -71,7 +71,7 @@ public:
      * The blur textures are created with the same number of bits per color channel on the next update.
      * @param colorFormat The format of the main image.
      */
-    void SetColorFormat(const Renderer::ColorFormat& colorFormat);
+    void SetColorFormat(Renderer::ColorFormat colorFormat);
 
     /**
      * @brief Returns a list of descriptors for the given blur level.
@@ -94,7 +94,7 @@ public:
      *                     free unit, which can be the same as the input slot if no blur textures
      *                     are used.
      */
-    void Bind(GLint& unit, Renderer::Shader& shader) const;
+    void Bind(int& unit, Renderer::Shader& shader) const;
 
     /**
      * @brief Returns properly scaled and clamped vlur values from the given context.
@@ -123,8 +123,8 @@ private:
     int m_sourceTextureWidth{};  //!< Width of the source texture used to create the blur textures.
     int m_sourceTextureHeight{}; //!< Height of the source texture used to create the blur textures.
 
-    Renderer::ColorFormat m_colorFormat;        //!< Format of the image the blur textures are created from.
-    Renderer::ColorFormat m_textureColorFormat; //!< Format the current blur textures were created for.
+    Renderer::ColorFormat m_colorFormat{Renderer::ColorFormat::RGBA8};        //!< Format of the image the blur textures are created from.
+    Renderer::ColorFormat m_textureColorFormat{Renderer::ColorFormat::RGBA8}; //!< Format the current blur textures were created for.
 
     Renderer::Framebuffer m_blurFramebuffer;                                        //!< The framebuffer used to draw the blur textures.
     std::shared_ptr<Renderer::Sampler> m_blurSampler;                               //!< The blur sampler.

@@ -119,33 +119,7 @@ void Mesh::Draw()
         m_indices.Update();
     }
 
-    GLuint primitiveType{GL_LINES};
-    switch (m_primitiveType)
-    {
-        case PrimitiveType::Points:
-            primitiveType = GL_POINTS;
-            break;
-        case PrimitiveType::Lines:
-            primitiveType = GL_LINES;
-            break;
-        case PrimitiveType::LineLoop:
-            primitiveType = GL_LINE_LOOP;
-            break;
-        case PrimitiveType::LineStrip:
-            primitiveType = GL_LINE_STRIP;
-            break;
-        case PrimitiveType::Triangles:
-            primitiveType = GL_TRIANGLES;
-            break;
-        case PrimitiveType::TriangleStrip:
-            primitiveType = GL_TRIANGLE_STRIP;
-            break;
-        case PrimitiveType::TriangleFan:
-            primitiveType = GL_TRIANGLE_FAN;
-            break;
-    }
-
-    glDrawElements(primitiveType, m_indices.Size(), GL_UNSIGNED_INT, nullptr);
+    Graphics::Get().DrawIndexed(m_primitiveType, m_indices.Size());
 
     VertexArray::Unbind();
 }
@@ -153,7 +127,7 @@ void Mesh::Draw()
 void Mesh::DrawPoints(uint32_t first, uint32_t count) const
 {
     m_vertexArray.Bind();
-    glDrawArrays(GL_POINTS, static_cast<GLint>(first), static_cast<GLsizei>(count));
+    Graphics::Get().Draw(PrimitiveType::Points, first, count);
     VertexArray::Unbind();
 }
 

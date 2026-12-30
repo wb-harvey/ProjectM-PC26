@@ -39,30 +39,28 @@ public:
     /**
      * @brief Constructor. Allocates a new, empty texture with the given size and format.
      * @param name Optional name of the texture for referencing in Milkdrop shaders.
-     * @param target The texture target, either TEXTURE_2D or TEXTURE_3D.
+     * @param type The type of the texture.
      * @param width Width in pixels.
      * @param height Height in pixels.
      * @param depth Depth in pixels (for 3D textures).
-     * @param internalFormat OpenGL internal texture format.
-     * @param format OpenGL texture format.
-     * @param type Storage type for each color channel.
+     * @param format The pixel format of the texture and its data.
      * @param isUserTexture true if the texture is an externally-loaded image, false if it's an internal texture.
      */
-    explicit Texture(std::string name, GLenum target, int width, int height, int depth,
-                     GLint internalFormat, GLenum format, GLenum type, bool isUserTexture);
+    explicit Texture(std::string name, TextureType type, int width, int height, int depth,
+                     ColorFormat format, bool isUserTexture);
 
     /**
-     * @brief Constructor. Creates a new texture instance from an existing OpenGL texture.
+     * @brief Constructor. Creates a new texture instance from an existing texture of the graphics API.
      * @param name Optional name of the texture for referencing in Milkdrop shaders.
-     * @param texID The OpenGL texture name (ID).
-     * @param target The texture target type, e.g. GL_TEXTURE_2D.
+     * @param texID The texture ID.
+     * @param type The type of the texture.
      * @param width Width in pixels.
      * @param height Height in pixels.
      * @param isUserTexture true if the texture is an externally-loaded image, false if it's an internal texture.
      * @param owned If true (default), the class takes ownership and will delete the texture when destroyed.
      *              If false, the texture is managed externally and won't be deleted.
      */
-    explicit Texture(std::string name, GLuint texID, GLenum target,
+    explicit Texture(std::string name, uint32_t texID, TextureType type,
                      int width, int height,
                      bool isUserTexture, bool owned = true);
 
@@ -70,17 +68,15 @@ public:
      * @brief Constructor. Creates a new texture from image data with the given size and format.
      * @param name Optional name of the texture for referencing in Milkdrop shaders.
      * @param data The texture data to upload.
-     * @param target The texture target, either TEXTURE_2D or TEXTURE_3D.
+     * @param type The type of the texture.
      * @param width Width in pixels.
      * @param height Height in pixels.
      * @param depth Depth in pixels (for 3D textures).
-     * @param internalFormat OpenGL internal texture format.
-     * @param format OpenGL texture format.
-     * @param type Storage type for each color channel.
+     * @param format The pixel format of the texture and its data.
      * @param isUserTexture true if the texture is an externally-loaded image, false if it's an internal texture.
      */
-    explicit Texture(std::string name, const void* data, GLenum target, int width, int height, int depth,
-                     GLint internalFormat, GLenum format, GLenum type, bool isUserTexture);
+    explicit Texture(std::string name, const void* data, TextureType type, int width, int height, int depth,
+                     ColorFormat format, bool isUserTexture);
 
     Texture(Texture&& other) = default;
     auto operator=(Texture&& other) -> Texture& = default;
@@ -93,19 +89,19 @@ public:
      * @param slot The texture unit to bind the texture to.
      * @param sampler An optional sampler to bind in the same slot.
      */
-    void Bind(GLint slot, const Sampler::Ptr& sampler = nullptr) const;
+    void Bind(int slot, const Sampler::Ptr& sampler = nullptr) const;
 
     /**
      * Unbinds the texture to the given texture unit.
      * @param slot The texture unit to unbind the texture from.
      */
-    void Unbind(GLint slot) const;
+    void Unbind(int slot) const;
 
     /**
-     * @brief Returns the OpenGL texture name/ID.
-     * @return The OpenGL texture name/ID.
+     * @brief Returns the ID of the texture in the graphics API.
+     * @return The texture ID.
      */
-    auto TextureID() const -> GLuint;
+    auto TextureID() const -> uint32_t;
 
     /**
      * @brief Returns the texture name, e.g. base filename.
@@ -114,10 +110,10 @@ public:
     auto Name() const -> const std::string&;
 
     /**
-     * @brief Returns the OpenGL texture type.
-     * @return The texture type, e.g. GL_TEXTURE_2D.
+     * @brief Returns the type of the texture.
+     * @return The texture type.
      */
-    auto Type() const -> GLenum;
+    auto Type() const -> TextureType;
 
     /**
      * @brief Returns the width of the texture image in pixels.
@@ -156,14 +152,45 @@ public:
      */
     void Update(const void* data) const;
 
+    /**
+     * @brief Replaces a part of a flat texture.
+     * @note Automatically binds and unbinds the texture.
+     * @param x The first column.
+     * @param y The first row.
+     * @param width The number of columns.
+     * @param height The number of rows.
+     * @param data The new pixels. Must match the format used to create the texture.
+     */
+    void UpdateRegion(int x, int y, int width, int height, const void* data) const;
+
+    /**
+     * @brief Calculates all mipmap levels from the image.
+     * @note Automatically binds and unbinds the texture.
+     */
+    void GenerateMipmaps() const;
+
+    /**
+     * @brief Makes the texture usable without mipmaps, whatever filter is used.
+     * @note Automatically binds and unbinds the texture.
+     */
+    void DisableMipmaps() const;
+
+    /**
+     * @brief Sets how the texture is read if it's bound without a sampler.
+     * @note Automatically binds and unbinds the texture.
+     * @param wrap What the texture shows outside the 0 to 1 range of its coordinates.
+     * @param filter How the pixels are filtered.
+     */
+    void SetSampling(TextureWrap wrap, TextureFilter filter) const;
+
 private:
     /**
      * @brief Creates a new, blank texture with the given size.
      */
     void CreateNewTexture();
 
-    GLuint m_textureId{0};    //!< The OpenGL texture name/ID.
-    GLenum m_target{GL_NONE}; //!< The OpenGL texture target, e.g. GL_TEXTURE_2D.
+    uint32_t m_textureId{0};               //!< The texture ID.
+    TextureType m_type{TextureType::None}; //!< The type of the texture.
 
     std::string m_name;          //!< The texture name for identifying it in shaders.
     int m_width{0};              //!< Texture width in pixels.
@@ -172,9 +199,7 @@ private:
     bool m_isUserTexture{false}; //!< true if it's a user texture, false if an internal one.
     bool m_owned{true};          //!< true if this class owns the texture and should delete it.
 
-    GLint m_internalFormat{}; //!< OpenGL internal format, e.g. GL_RGBA8
-    GLenum m_format{};        //!< OpenGL color format, e.g. GL_RGBA
-    GLenum m_type{};          //!< OpenGL component storage type, e.g. GL_UNSIGNED _BYTE
+    ColorFormat m_format{ColorFormat::None}; //!< The pixel format.
 };
 
 } // namespace Renderer

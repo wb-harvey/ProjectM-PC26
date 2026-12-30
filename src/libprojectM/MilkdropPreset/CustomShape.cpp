@@ -122,10 +122,8 @@ void CustomShape::Draw(float opacity)
         shader->Bind();
         shader->SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
         shader->SetUniformFloat("vertex_point_size", 1.0f);
-        glLineWidth(1);
-#ifndef USE_GLES
-        glEnable(GL_LINE_SMOOTH);
-#endif
+        Renderer::Graphics::Get().SetLineWidth(1.0f);
+        Renderer::Graphics::Get().SetLineSmoothing(true);
         m_outlineBatchMesh.Indices().Resize(outlineVertices.size());
         m_outlineBatchMesh.Indices().MakeContinuous();
         m_outlineBatchMesh.Update();
@@ -158,32 +156,27 @@ void CustomShape::Draw(float opacity)
             shader->SetUniformFloat("texture_alpha", 0.0f);
 
             // Textured shape, either main texture or texture from "image" key
-            if (m_image.empty())
+            // Milkdrop always uses linear filtering here. The main texture defaults to nearest.
+            Renderer::TextureSamplerDescriptor desc;
+            if (!m_image.empty())
             {
-                assert(!m_presetState.mainTexture.expired());
-                m_presetState.mainTexture.lock()->Bind(0);
+                desc = m_presetState.renderContext.textureManager->GetTexture(m_image);
+            }
+
+            if (!desc.Empty())
+            {
+                desc.Texture()->SetSampling(Renderer::TextureWrap::Repeat, Renderer::TextureFilter::Linear);
+                desc.Bind(0, *shader);
+                shader->SetUniformFloat("texture_alpha", 1.0f);
             }
             else
             {
-                auto desc = m_presetState.renderContext.textureManager->GetTexture(m_image);
-                if (!desc.Empty())
-                {
-                    desc.Bind(0, *shader);
-                    shader->SetUniformFloat("texture_alpha", 1.0f);
-                }
-                else
-                {
-                    // No texture found, fall back to main texture.
-                    assert(!m_presetState.mainTexture.expired());
-                    m_presetState.mainTexture.lock()->Bind(0);
-                }
+                // No image set, or not found.
+                assert(!m_presetState.mainTexture.expired());
+                auto const mainTexture = m_presetState.mainTexture.lock();
+                mainTexture->SetSampling(Renderer::TextureWrap::Repeat, Renderer::TextureFilter::Linear);
+                mainTexture->Bind(0);
             }
-
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-            // Milkdrop always uses linear filtering here. The main texture defaults to nearest.
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         }
         else
         {
@@ -196,7 +189,7 @@ void CustomShape::Draw(float opacity)
         m_batchMesh.Update();
         m_batchMesh.Draw();
 
-        glBindTexture(GL_TEXTURE_2D, 0);
+        Renderer::Graphics::Get().BindTexture(0, Renderer::TextureType::Texture2D, 0);
         Renderer::Sampler::Unbind(0);
 
         batchVertices.clear();
@@ -349,9 +342,7 @@ void CustomShape::Draw(float opacity)
     Renderer::Mesh::Unbind();
     Renderer::Shader::Unbind();
 
-#ifndef USE_GLES
-    glDisable(GL_LINE_SMOOTH);
-#endif
+    Renderer::Graphics::Get().SetLineSmoothing(false);
     Renderer::BlendMode::SetBlendActive(false);
 }
 

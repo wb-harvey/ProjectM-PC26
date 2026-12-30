@@ -139,12 +139,10 @@ public:
      * @brief Adds a new color attachment to the framebuffer with the specified format.
      * @param framebufferIndex The framebuffer index.
      * @param index The index of the attachment, at least indices 0-7 are guaranteed to be available.
-     * @param internalFormat OpenGL internal format, e.g. GL_RGBA8
-     * @param format OpenGL color format, e.g. GL_RGBA
-     * @param type OpenGL component storage type, e.g. GL_UNSIGNED _BYTE
+     * @param format The pixel format.
      */
     void CreateColorAttachment(int framebufferIndex, int attachmentIndex,
-                               GLint internalFormat, GLenum format, GLenum type);
+                               ColorFormat format);
 
     /**
      * @brief Sets the texture format of a color attachment.
@@ -153,14 +151,12 @@ public:
      * Framebuffer instance was used to read or draw, it must be bound again explicitly after this call.
      * @param framebufferIndex The framebuffer index.
      * @param attachmentIndex The index of the color attachment.
-     * @param internalFormat OpenGL internal format, e.g. GL_RGBA8
-     * @param format OpenGL color format, e.g. GL_RGBA
-     * @param type OpenGL component storage type, e.g. GL_UNSIGNED_BYTE
+     * @param format The pixel format.
      * @return true if the format was changed, false if it already was the requested one or the
      *         attachment doesn't exist.
      */
     auto SetColorAttachmentFormat(int framebufferIndex, int attachmentIndex,
-                                  GLint internalFormat, GLenum format, GLenum type) -> bool;
+                                  ColorFormat format) -> bool;
 
     /**
      * Removes the color attachment from the given slot, if there is any assigned.
@@ -243,10 +239,10 @@ private:
      * @param framebufferIndex The framebuffer index.
      * @param attachmentType The attachment type to remove.
      */
-    void RemoveAttachment(int framebufferIndex, GLenum attachmentType);
+    void RemoveAttachment(int framebufferIndex, AttachmentPoint attachmentType);
 
-    using AttachmentsPerSlot = std::map<GLenum, std::shared_ptr<TextureAttachment>>;
-    std::vector<unsigned int> m_framebufferIds{}; //!< The framebuffer IDs returned by OpenGL
+    using AttachmentsPerSlot = std::map<AttachmentPoint, std::shared_ptr<TextureAttachment>>;
+    std::vector<uint32_t> m_framebufferIds{}; //!< The framebuffer IDs.
     std::map<int, AttachmentsPerSlot> m_attachments; //!< Framebuffer texture attachments.
 
     int m_width{}; //!< Framebuffers texture width

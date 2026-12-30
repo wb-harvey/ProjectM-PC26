@@ -55,13 +55,13 @@ public:
      * @param unit The texture unit to bind the descriptor's contents to.
      * @param shader The shader to register the sampler/texsize uniforms with. Must already be bound.
      */
-    void Bind(GLint unit, const Shader& shader) const;
+    void Bind(int unit, const Shader& shader) const;
 
     /**
      * @brief Unbinds the texture and sampler in the descriptor from the given texture unit.
      * @param unit The texture unit to undbind the descriptor's contents from.
      */
-    void Unbind(GLint unit);
+    void Unbind(int unit);
 
     /**
      * @brief Returns a pointer to the stored texture.

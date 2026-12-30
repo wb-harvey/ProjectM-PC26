@@ -1,7 +1,7 @@
 
 #include "GladLoader.hpp"
 
-#include "../OpenGL.h"
+#include "../OpenGL/OpenGL.h"
 #include "GLProbe.hpp"
 #include "GLResolver.hpp"
 #include "Logging.hpp"

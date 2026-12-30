@@ -230,7 +230,7 @@ void MilkdropSprite::Draw(const Audio::FrameAudioData& audioData,
 
     m_mesh.Update();
 
-    glVertexAttrib4f(1, r, g, b, a);
+    Renderer::Graphics::Get().SetVertexAttributeValue(1, r, g, b, a);
 
     switch (blendMode)
     {
@@ -271,7 +271,7 @@ void MilkdropSprite::Draw(const Audio::FrameAudioData& audioData,
         }
 
         // Reset to original FBO
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(outputFramebufferObject));
+        Renderer::Graphics::Get().BindFramebuffer(Renderer::FramebufferTarget::Draw, outputFramebufferObject);
     }
 
     m_texture->Unbind(0);

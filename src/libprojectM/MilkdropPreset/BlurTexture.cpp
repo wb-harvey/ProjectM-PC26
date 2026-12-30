@@ -16,7 +16,7 @@ namespace MilkdropPreset {
 
 BlurTexture::BlurTexture()
     : m_blurMesh(Renderer::VertexBufferUsage::StaticDraw, false, true)
-    , m_blurSampler(std::make_shared<Renderer::Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR))
+    , m_blurSampler(std::make_shared<Renderer::Sampler>(Renderer::TextureWrap::ClampToEdge, Renderer::TextureFilter::Linear))
 {
     // Initialize blur mesh with a single fullscreen quad.
     m_blurMesh.SetRenderPrimitiveType(Renderer::Mesh::PrimitiveType::TriangleStrip);
@@ -42,7 +42,7 @@ BlurTexture::BlurTexture()
             textureName = "blur" + std::to_string(i / 2 + 1);
         }
 
-        m_blurTextures[i] = std::make_shared<Renderer::Texture>(textureName, 0, GL_TEXTURE_2D, 0, 0, false);
+        m_blurTextures[i] = std::make_shared<Renderer::Texture>(textureName, 0, Renderer::TextureType::Texture2D, 0, 0, false);
     }
 }
 
@@ -78,7 +78,7 @@ void BlurTexture::SetRequiredBlurLevel(BlurTexture::BlurLevel level)
     m_blurLevel = std::max(level, m_blurLevel);
 }
 
-void BlurTexture::SetColorFormat(const Renderer::ColorFormat& colorFormat)
+void BlurTexture::SetColorFormat(Renderer::ColorFormat colorFormat)
 {
     m_colorFormat = colorFormat;
 }
@@ -147,10 +147,8 @@ void BlurTexture::Update(const Renderer::Texture& sourceTexture, const PerFrameC
     bias[2] = -tempMin * scale[2];
 
     // Remember previously bound framebuffer
-    GLint origReadFramebuffer;
-    GLint origDrawFramebuffer;
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &origReadFramebuffer);
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &origDrawFramebuffer);
+    auto const origReadFramebuffer = Renderer::Graphics::Get().BoundFramebuffer(Renderer::FramebufferTarget::Read);
+    auto const origDrawFramebuffer = Renderer::Graphics::Get().BoundFramebuffer(Renderer::FramebufferTarget::Draw);
 
     m_blurFramebuffer.Bind(0);
 
@@ -194,7 +192,7 @@ void BlurTexture::Update(const Renderer::Texture& sourceTexture, const PerFrameC
         m_blurFramebuffer.RemoveColorAttachment(0, 0);
         m_blurFramebuffer.SetAttachment(0, 0, m_blurAttachments[pass]);
 
-        glViewport(0, 0, m_blurTextures[pass]->Width(), m_blurTextures[pass]->Height());
+        Renderer::Graphics::Get().SetViewport(0, 0, m_blurTextures[pass]->Width(), m_blurTextures[pass]->Height());
 
         // hook up correct source texture - assume there is only one, at stage 0
         if (pass == 0)
@@ -281,14 +279,14 @@ void BlurTexture::Update(const Renderer::Texture& sourceTexture, const PerFrameC
     Renderer::BlendMode::Set(false, Renderer::BlendMode::Function::SourceAlpha, Renderer::BlendMode::Function::OneMinusSourceAlpha);
 
     // Bind previous framebuffer and reset viewport size
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, origReadFramebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, origDrawFramebuffer);
-    glViewport(0, 0, sourceTexture.Width(), sourceTexture.Height());
+    Renderer::Graphics::Get().BindFramebuffer(Renderer::FramebufferTarget::Read, origReadFramebuffer);
+    Renderer::Graphics::Get().BindFramebuffer(Renderer::FramebufferTarget::Draw, origDrawFramebuffer);
+    Renderer::Graphics::Get().SetViewport(0, 0, sourceTexture.Width(), sourceTexture.Height());
 
     Renderer::Shader::Unbind();
 }
 
-void BlurTexture::Bind(GLint& unit, Renderer::Shader& shader) const
+void BlurTexture::Bind(int& unit, Renderer::Shader& shader) const
 {
     for (size_t i = 0; i < static_cast<size_t>(m_blurLevel) * 2; i++)
     {
@@ -361,7 +359,7 @@ void BlurTexture::AllocateTextures(const Renderer::Texture& sourceTexture)
 
     // The blur textures have no alpha channel. With the default format, they keep the 8-bit RGB
     // format, otherwise they use the format of the main image.
-    const bool isDefaultFormat = m_colorFormat == Renderer::ColorFormat();
+    const bool isDefaultFormat = m_colorFormat == Renderer::ColorFormat::RGBA8;
     m_textureColorFormat = m_colorFormat;
 
     for (size_t i = 0; i < m_blurTextures.size(); i++)
@@ -400,8 +398,8 @@ void BlurTexture::AllocateTextures(const Renderer::Texture& sourceTexture)
         }
         else
         {
-            m_blurTextures[i] = std::make_shared<Renderer::Texture>(textureName, GL_TEXTURE_2D, width2, height2, 0,
-                                                                    m_colorFormat.internalFormat, m_colorFormat.format, m_colorFormat.type, false);
+            m_blurTextures[i] = std::make_shared<Renderer::Texture>(textureName, Renderer::TextureType::Texture2D, width2, height2, 0,
+                                                                    m_colorFormat, false);
         }
     }
 

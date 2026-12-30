@@ -150,36 +150,37 @@ void Sprite::Draw(const PresetState& presetState)
                  screenAspect > 1.0f ? y * screenAspect : y};
     }
 
-    glEnable(GL_BLEND);
+    Renderer::Graphics::Get().SetBlending(true);
     // The factors for the alpha channel leave it as it is.
-    auto const setBlending = [](GLenum source, GLenum destination) {
-        glBlendFuncSeparate(source, destination, GL_ZERO, GL_ONE);
+    using Renderer::BlendFunction;
+    auto const setBlending = [](BlendFunction source, BlendFunction destination) {
+        Renderer::Graphics::Get().SetBlendFunction(source, destination, BlendFunction::Zero, BlendFunction::One);
     };
     switch (static_cast<BlendMode>(m_blendMode))
     {
         case BlendMode::Decal:
-            setBlending(GL_ONE, GL_ZERO);
+            setBlending(BlendFunction::One, BlendFunction::Zero);
             break;
 
         case BlendMode::Additive:
         case BlendMode::Vivid:
-            setBlending(GL_ONE, GL_ONE);
+            setBlending(BlendFunction::One, BlendFunction::One);
             break;
 
         case BlendMode::SourceColor:
-            setBlending(GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR);
+            setBlending(BlendFunction::SourceColor, BlendFunction::OneMinusSourceColor);
             break;
 
         case BlendMode::Multiplicative:
-            setBlending(GL_DST_COLOR, GL_ZERO);
+            setBlending(BlendFunction::DestinationColor, BlendFunction::Zero);
             break;
 
         case BlendMode::Subtractive:
-            setBlending(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+            setBlending(BlendFunction::Zero, BlendFunction::OneMinusSourceColor);
             break;
 
         case BlendMode::Darken:
-            setBlending(GL_ZERO, GL_SRC_COLOR);
+            setBlending(BlendFunction::Zero, BlendFunction::SourceColor);
             break;
 
         case BlendMode::Blend:
@@ -187,7 +188,7 @@ void Sprite::Draw(const PresetState& presetState)
         case BlendMode::Invert:
         case BlendMode::CutOff:
         default:
-            setBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            setBlending(BlendFunction::SourceAlpha, BlendFunction::OneMinusSourceAlpha);
             break;
     }
 
@@ -206,8 +207,8 @@ void Sprite::Draw(const PresetState& presetState)
     Renderer::Mesh::Unbind();
 
     m_texture->Unbind(0);
-    glDisable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    Renderer::Graphics::Get().SetBlending(false);
+    Renderer::Graphics::Get().SetBlendFunction(Renderer::BlendFunction::SourceAlpha, Renderer::BlendFunction::OneMinusSourceAlpha);
     Renderer::Shader::Unbind();
 }
 

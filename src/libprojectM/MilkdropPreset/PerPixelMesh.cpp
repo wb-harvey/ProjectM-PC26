@@ -192,7 +192,8 @@ void PerPixelMesh::DrawBlended(const PresetState& presetState,
     if (blend)
     {
         Renderer::BlendMode::SetBlendActive(true);
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        Renderer::BlendMode::SetBlendFunction(Renderer::BlendMode::Function::SourceAlpha, Renderer::BlendMode::Function::OneMinusSourceAlpha,
+                                              Renderer::BlendMode::Function::Zero, Renderer::BlendMode::Function::One);
     }
     else
     {
@@ -206,7 +207,7 @@ void PerPixelMesh::DrawBlended(const PresetState& presetState,
     Renderer::Mesh::Unbind();
 
     Renderer::BlendMode::SetBlendActive(false);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    Renderer::BlendMode::SetBlendFunction(Renderer::BlendMode::Function::SourceAlpha, Renderer::BlendMode::Function::OneMinusSourceAlpha);
 }
 
 auto PerPixelMesh::HasWarpShader() const -> bool
@@ -458,11 +459,11 @@ void PerPixelMesh::WarpedBlit(const PresetState& presetState,
     // Set wrap mode and bind the sampler to get interpolation right.
     if (wrap)
     {
-        m_perPixelSampler.WrapMode(GL_REPEAT);
+        m_perPixelSampler.WrapMode(Renderer::TextureWrap::Repeat);
     }
     else
     {
-        m_perPixelSampler.WrapMode(GL_CLAMP_TO_EDGE);
+        m_perPixelSampler.WrapMode(Renderer::TextureWrap::ClampToEdge);
     }
     m_perPixelSampler.Bind(0);
 

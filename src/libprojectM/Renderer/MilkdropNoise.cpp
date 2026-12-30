@@ -1,6 +1,5 @@
 #include "Renderer/MilkdropNoise.hpp"
 
-#include "Renderer/OpenGL.h"
 #include "Renderer/Texture.hpp"
 
 #include <chrono>
@@ -12,43 +11,32 @@ namespace Renderer {
 
 auto MilkdropNoise::LowQuality() -> std::shared_ptr<Texture>
 {
-    return std::make_shared<Texture>("noise_lq", generate2D(256, 1).data(), GL_TEXTURE_2D, 256, 256, 0, GL_RGBA8, GetPreferredInternalFormat(), GL_UNSIGNED_BYTE, false);
+    return std::make_shared<Texture>("noise_lq", generate2D(256, 1).data(), TextureType::Texture2D, 256, 256, 0, ColorFormat::BGRA8, false);
 }
 
 auto MilkdropNoise::LowQualityLite() -> std::shared_ptr<Texture>
 {
-    return std::make_shared<Texture>("noise_lq_lite", generate2D(32, 1).data(), GL_TEXTURE_2D, 32, 32, 0, GL_RGBA8, GetPreferredInternalFormat(), GL_UNSIGNED_BYTE, false);
+    return std::make_shared<Texture>("noise_lq_lite", generate2D(32, 1).data(), TextureType::Texture2D, 32, 32, 0, ColorFormat::BGRA8, false);
 }
 
 auto MilkdropNoise::MediumQuality() -> std::shared_ptr<Texture>
 {
-    return std::make_shared<Texture>("noise_mq", generate2D(256, 4).data(), GL_TEXTURE_2D, 256, 256, 0, GL_RGBA8, GetPreferredInternalFormat(), GL_UNSIGNED_BYTE, false);
+    return std::make_shared<Texture>("noise_mq", generate2D(256, 4).data(), TextureType::Texture2D, 256, 256, 0, ColorFormat::BGRA8, false);
 }
 
 auto MilkdropNoise::HighQuality() -> std::shared_ptr<Texture>
 {
-    return std::make_shared<Texture>("noise_hq", generate2D(256, 8).data(), GL_TEXTURE_2D, 256, 256, 0, GL_RGBA8, GetPreferredInternalFormat(), GL_UNSIGNED_BYTE, false);
+    return std::make_shared<Texture>("noise_hq", generate2D(256, 8).data(), TextureType::Texture2D, 256, 256, 0, ColorFormat::BGRA8, false);
 }
 
 auto MilkdropNoise::LowQualityVolume() -> std::shared_ptr<Texture>
 {
-    return std::make_shared<Texture>("noisevol_lq", generate3D(32, 1).data(), GL_TEXTURE_3D, 32, 32, 32, GL_RGBA8, GetPreferredInternalFormat(), GL_UNSIGNED_BYTE, false);
+    return std::make_shared<Texture>("noisevol_lq", generate3D(32, 1).data(), TextureType::Texture3D, 32, 32, 32, ColorFormat::BGRA8, false);
 }
 
 auto MilkdropNoise::HighQualityVolume() -> std::shared_ptr<Texture>
 {
-    return std::make_shared<Texture>("noisevol_hq", generate3D(32, 4).data(), GL_TEXTURE_3D, 32, 32, 32, GL_RGBA8, GetPreferredInternalFormat(), GL_UNSIGNED_BYTE, false);
-}
-
-auto MilkdropNoise::GetPreferredInternalFormat() -> int
-{
-#ifndef USE_GLES
-    // We use GL_BGRA, as this is the best general-use format according to Khronos.
-    return GL_BGRA;
-#else
-    // GLES only supports GL_RGB and GL_RGBA, so we always use the latter.
-    return GL_RGBA;
-#endif
+    return std::make_shared<Texture>("noisevol_hq", generate3D(32, 4).data(), TextureType::Texture3D, 32, 32, 32, ColorFormat::BGRA8, false);
 }
 
 auto MilkdropNoise::generate2D(int size, int zoomFactor) -> std::vector<uint32_t>

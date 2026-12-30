@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Renderer/OpenGL.h"
+#include "Renderer/Graphics.hpp"
 #include "Renderer/VertexBufferUsage.hpp"
 
 #include <cstddef>
@@ -141,7 +141,7 @@ public:
     auto operator[](size_t index) const -> uint32_t;
 
 private:
-    GLuint m_veabID{};   //!< The ID of the OpenGL vertex element array buffer object.
+    uint32_t m_veabID{}; //!< The ID of the index buffer.
     size_t m_veabSize{}; //!< Stores the last number if items uploaded to the GPU.
 
     VertexBufferUsage m_vboUsage{VertexBufferUsage::StaticDraw}; //!< The buffer usage hint.

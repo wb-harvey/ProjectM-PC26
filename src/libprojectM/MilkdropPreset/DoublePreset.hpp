@@ -55,7 +55,7 @@ private:
     /**
      * @brief Uses the given color format for all images. If it changes, the previous image is lost.
      */
-    void UpdateColorFormat(const Renderer::ColorFormat& colorFormat);
+    void UpdateColorFormat(Renderer::ColorFormat colorFormat);
 
     /**
      * @brief Uses the same main image in both presets.

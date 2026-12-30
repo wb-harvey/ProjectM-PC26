@@ -27,12 +27,15 @@ add_library(Renderer OBJECT
         FileScanner.hpp
         Framebuffer.cpp
         Framebuffer.hpp
+        Graphics.hpp
         IdleTextures.hpp
         Mesh.cpp
         Mesh.hpp
         MilkdropNoise.cpp
         MilkdropNoise.hpp
-        OpenGL.h
+        OpenGL/OpenGL.h
+        OpenGL/OpenGLGraphics.cpp
+        OpenGL/OpenGLGraphics.hpp
         Platform/DynamicLibrary.cpp
         Platform/DynamicLibrary.hpp
         Platform/GladLoader.cpp
@@ -66,7 +69,6 @@ add_library(Renderer OBJECT
         TransitionShaderManager.hpp
         VertexArray.hpp
         VertexBuffer.hpp
-        VertexBufferUsage.cpp
         VertexBufferUsage.hpp
         VertexIndexArray.cpp
         VertexIndexArray.hpp

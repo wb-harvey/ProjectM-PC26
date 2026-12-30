@@ -41,7 +41,7 @@ void Filters::Draw(const PerFrameContext& perFrameContext)
     shader->SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
     shader->SetUniformFloat("vertex_point_size", 1.0f);
 
-    glVertexAttrib4f(1, 1.0, 1.0, 1.0, 1.0);
+    Renderer::Graphics::Get().SetVertexAttributeValue(1, 1.0f, 1.0f, 1.0f, 1.0f);
 
     if (brighten)
     {

@@ -145,7 +145,7 @@ void MilkdropShader::LoadTexturesAndCompile(PresetState& presetState)
             auto sampler = presetState.renderContext.textureManager->GetSampler(name);
             if (buffer.texture && buffer.mipmap)
             {
-                sampler = std::make_shared<Renderer::Sampler>(sampler->WrapMode(), sampler->FilterMode() == GL_NEAREST ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
+                sampler = std::make_shared<Renderer::Sampler>(sampler->WrapMode(), sampler->FilterMode() == Renderer::TextureFilter::Nearest ? Renderer::TextureFilter::NearestMipmap : Renderer::TextureFilter::LinearMipmap);
             }
             m_bufferTextureDescriptors.emplace_back(index, Renderer::TextureSamplerDescriptor(buffer.texture ? buffer.texture : presetState.BlackTexture(), sampler, name, baseName));
             continue;
@@ -393,7 +393,7 @@ void MilkdropShader::LoadVariables(const PresetState& presetState, const PerFram
     }
 
     // Bind all texture and sampler descriptors. This includes the main and blur textures.
-    GLint textureUnit{0};
+    int textureUnit{0};
     for (auto& desc : m_mainTextureDescriptors)
     {
         // Update main texture, swaps every frame.

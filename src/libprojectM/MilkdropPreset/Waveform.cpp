@@ -7,8 +7,6 @@
 
 #include <Renderer/BlendMode.hpp>
 
-#include <../Renderer/OpenGL.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -125,10 +123,8 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
     bool const useDots = *presetPerFrameContext.wave_usedots != 0.0;
     bool const thick = *presetPerFrameContext.wave_thick != 0.0;
 
-#ifndef USE_GLES
-    glDisable(GL_LINE_SMOOTH);
-#endif
-    glLineWidth(1);
+    Renderer::Graphics::Get().SetLineSmoothing(false);
+    Renderer::Graphics::Get().SetLineWidth(1.0f);
 
     auto shader = m_presetState.untexturedShader.lock();
     shader->Bind();
@@ -173,7 +169,7 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
         return;
     }
 
-    glVertexAttrib4f(1, color[0], color[1], color[2], color[3]);
+    Renderer::Graphics::Get().SetVertexAttributeValue(1, color[0], color[1], color[2], color[3]);
 
     for (auto& smoothedWave : smoothedVertices)
     {

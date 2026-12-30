@@ -112,7 +112,7 @@ private:
      * Reallocates the textures if the format differs from the current one.
      * @param colorFormat The format to use.
      */
-    void UpdateColorFormat(const Renderer::ColorFormat& colorFormat);
+    void UpdateColorFormat(Renderer::ColorFormat colorFormat);
 
     auto ParseFilename(const std::string& filename) -> std::string;
 

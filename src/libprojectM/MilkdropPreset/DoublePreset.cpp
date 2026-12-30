@@ -29,7 +29,7 @@ DoublePreset::DoublePreset(const DoublePresetFile& file)
     , m_second(CreatePreset(file.SecondPreset()))
     , m_blend(file.Blend())
 {
-    m_motionVectorUVMap = std::make_shared<Renderer::TextureAttachment>(GL_RG16F, GL_RG, GL_FLOAT, 0, 0);
+    m_motionVectorUVMap = std::make_shared<Renderer::TextureAttachment>(Renderer::ColorFormat::RG16F, 0, 0);
     m_framebuffer.CreateColorAttachment(0, 0);
     m_framebuffer.CreateColorAttachment(1, 0);
     Renderer::Framebuffer::Unbind();
@@ -94,7 +94,7 @@ void DoublePreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audioDa
     PerFrameUpdate();
     UpdateWeights();
 
-    glViewport(0, 0, renderContext.viewportSizeX, renderContext.viewportSizeY);
+    Renderer::Graphics::Get().SetViewport(0, 0, renderContext.viewportSizeX, renderContext.viewportSizeY);
 
     m_framebuffer.Bind(m_previousFrameBuffer);
     if (!m_isFirstFrame)
@@ -152,12 +152,12 @@ void DoublePreset::BindFramebuffer()
     }
 }
 
-void DoublePreset::UpdateColorFormat(const Renderer::ColorFormat& colorFormat)
+void DoublePreset::UpdateColorFormat(Renderer::ColorFormat colorFormat)
 {
     bool changed = false;
     for (int framebufferIndex = 0; framebufferIndex < 2; framebufferIndex++)
     {
-        changed |= m_framebuffer.SetColorAttachmentFormat(framebufferIndex, 0, colorFormat.internalFormat, colorFormat.format, colorFormat.type);
+        changed |= m_framebuffer.SetColorAttachmentFormat(framebufferIndex, 0, colorFormat);
     }
     m_flipTexture.SetColorFormat(colorFormat);
     m_flipOutput.SetColorFormat(colorFormat);

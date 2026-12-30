@@ -66,9 +66,6 @@ public:
     static auto HighQualityVolume() -> std::shared_ptr<Texture>;
 
 protected:
-
-    static auto GetPreferredInternalFormat() -> int;
-
     /**
      * @brief Milkdrop 2D noise algorithm
      *

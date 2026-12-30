@@ -38,16 +38,7 @@ namespace Renderer {
 class Mesh
 {
 public:
-    enum class PrimitiveType : uint8_t
-    {
-        Points,        //!< Renders each vertex as a single texel.
-        Lines,         //!< Renders individual lines, one for each 2 vertices.
-        LineStrip,     //!< Renders all vertices as a continuous line.
-        LineLoop,      //!< Renders all vertices as a continuous line, plus an additional line from the last to first vertex.
-        Triangles,     //!< Renders vertices as individual triangles, with three vertices/indices making up one triangle.
-        TriangleStrip, //!< Renders vertices as a continuous strip of triangles, where 2 vertices are shared between each old and new triangle.
-        TriangleFan    //!< Renders a fan of triangles, with the first vertex being used as the first vertex of all rendered triangles.
-    };
+    using PrimitiveType = libprojectM::Renderer::PrimitiveType;
 
     /**
      * Constructor. Creates the mesh with a default rendering mode of PrimitiveType::Lines.

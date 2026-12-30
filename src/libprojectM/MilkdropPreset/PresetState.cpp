@@ -211,10 +211,8 @@ auto PresetState::BlackTexture() -> std::shared_ptr<Renderer::Texture>
     if (!m_blackTexture)
     {
         static constexpr unsigned char black[4]{0, 0, 0, 255};
-        m_blackTexture = std::make_shared<Renderer::Texture>("black", GL_TEXTURE_2D, 1, 1, 0, GL_RGBA, GL_RGBA, GL_UNSIGNED_BYTE, false);
-        m_blackTexture->Bind(0);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<const void*>(black));
-        m_blackTexture->Unbind(0);
+        m_blackTexture = std::make_shared<Renderer::Texture>("black", Renderer::TextureType::Texture2D, 1, 1, 0, Renderer::ColorFormat::RGBA8, false);
+        m_blackTexture->UpdateRegion(0, 0, 1, 1, static_cast<const void*>(black));
     }
     return m_blackTexture;
 }

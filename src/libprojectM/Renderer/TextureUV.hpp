@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Renderer/OpenGL.h"
+#include "Renderer/Graphics.hpp"
 
 #include <cstdint>
 
@@ -66,7 +66,7 @@ public:
      */
     static void InitializeAttributePointer(uint32_t attributeIndex)
     {
-        glVertexAttribPointer(attributeIndex, sizeof(TextureUV) / sizeof(float), GL_FLOAT, GL_FALSE, sizeof(TextureUV), nullptr);
+        Graphics::Get().SetVertexAttribute(attributeIndex, sizeof(TextureUV) / sizeof(float), sizeof(TextureUV));
     }
 
 private:

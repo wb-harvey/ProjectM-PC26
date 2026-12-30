@@ -108,11 +108,11 @@ private:
 
     void AddTextureFile(const std::string& fileName, const std::string& baseName);
 
-    static void ExtractTextureSettings(const std::string& qualifiedName, GLint& wrapMode, GLint& filterMode, std::string& name);
+    static void ExtractTextureSettings(const std::string& qualifiedName, TextureWrap& wrapMode, TextureFilter& filterMode, std::string& name);
 
     void ScanTextures();
 
-    static uint32_t TextureFormatFromChannels(int channels);
+    static auto TextureFormatFromChannels(int channels) -> ColorFormat;
 
     std::vector<std::string> m_textureSearchPaths;  //!< Search paths to scan for textures.
     std::string m_currentPresetDir;                 //!< Path of the current preset to add to the search list.
@@ -121,7 +121,7 @@ private:
 
     std::shared_ptr<Texture> m_placeholderTexture;                          //!< Texture used if a requested file couldn't be found. A black 1x1 texture.
     std::map<std::string, std::shared_ptr<Texture>> m_textures;             //!< All loaded textures, including generated ones.
-    std::map<std::pair<GLint, GLint>, std::shared_ptr<Sampler>> m_samplers; //!< The four sampler objects for each combination of wrap and filter modes.
+    std::map<std::pair<TextureWrap, TextureFilter>, std::shared_ptr<Sampler>> m_samplers; //!< The four sampler objects for each combination of wrap and filter modes.
     std::map<std::string, UsageStats> m_textureStats;                       //!< Map with texture stats for user-loaded files.
     std::vector<std::string> m_randomTextures;
     std::vector<std::string> m_extensions{".jpg", ".jpeg", ".dds", ".png", ".tga", ".bmp", ".dib", ".jfif", ".gif"};

@@ -14,9 +14,9 @@ void SpectrumTexture::Require()
         return;
     }
 
-    m_texture = std::make_shared<Renderer::Texture>("fft", GL_TEXTURE_2D, static_cast<int>(m_values.size()), 2, 0,
-                                                    GL_R16F, GL_RED, GL_FLOAT, false);
-    m_sampler = std::make_shared<Renderer::Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR);
+    m_texture = std::make_shared<Renderer::Texture>("fft", Renderer::TextureType::Texture2D, static_cast<int>(m_values.size()), 2, 0,
+                                                    Renderer::ColorFormat::R16F, false);
+    m_sampler = std::make_shared<Renderer::Sampler>(Renderer::TextureWrap::ClampToEdge, Renderer::TextureFilter::Linear);
 
     // The new texture has undefined contents.
     Upload();
@@ -36,10 +36,8 @@ void SpectrumTexture::Update(const Audio::FrameAudioData& audioData, float attac
 
 void SpectrumTexture::Upload() const
 {
-    m_texture->Bind(0);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_texture->Width(), 1, GL_RED, GL_FLOAT, m_values.data());
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 1, m_texture->Width(), 1, GL_RED, GL_FLOAT, m_peaks.data());
-    m_texture->Unbind(0);
+    m_texture->UpdateRegion(0, 0, m_texture->Width(), 1, m_values.data());
+    m_texture->UpdateRegion(0, 1, m_texture->Width(), 1, m_peaks.data());
 }
 
 void SpectrumTexture::Smooth(const Spectrum& spectrum, float attack, float decay, float secondsSinceLastFrame, Spectrum& values)

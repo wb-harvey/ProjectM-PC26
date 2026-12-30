@@ -22,11 +22,6 @@ extern "C" {
 #include <random>
 #include <vector>
 
-// Missing in macOS SDK. Query will most certainly fail, but then use the default format.
-#ifndef GL_TEXTURE_IMAGE_FORMAT
-#define GL_TEXTURE_IMAGE_FORMAT 0x828F
-#endif
-
 namespace libprojectM {
 namespace Renderer {
 
@@ -101,7 +96,7 @@ auto LoadImageFile(const std::string& fileName, int& width, int& height) -> Imag
 
 TextureManager::TextureManager(const std::vector<std::string>& textureSearchPaths)
     : m_textureSearchPaths(textureSearchPaths)
-    , m_placeholderTexture(std::make_shared<Texture>("placeholder", BlackPixel.data(), GL_TEXTURE_2D, 1, 1, 0, GL_RGB, GL_RGB, GL_UNSIGNED_BYTE, false))
+    , m_placeholderTexture(std::make_shared<Texture>("placeholder", BlackPixel.data(), TextureType::Texture2D, 1, 1, 0, ColorFormat::RGB8, false))
 {
     Preload();
 }
@@ -113,8 +108,8 @@ void TextureManager::SetCurrentPresetPath(const std::string&)
 TextureSamplerDescriptor TextureManager::GetTexture(const std::string& fullName)
 {
     std::string unqualifiedName;
-    GLint wrapMode;
-    GLint filterMode;
+    TextureWrap wrapMode{};
+    TextureFilter filterMode{};
 
     ExtractTextureSettings(fullName, wrapMode, filterMode, unqualifiedName);
     if (m_textures.find(unqualifiedName) == m_textures.end())
@@ -128,8 +123,8 @@ TextureSamplerDescriptor TextureManager::GetTexture(const std::string& fullName)
 auto TextureManager::GetSampler(const std::string& fullName) -> std::shared_ptr<class Sampler>
 {
     std::string unqualifiedName;
-    GLint wrapMode;
-    GLint filterMode;
+    TextureWrap wrapMode{};
+    TextureFilter filterMode{};
 
     ExtractTextureSettings(fullName, wrapMode, filterMode, unqualifiedName);
 
@@ -210,28 +205,19 @@ auto TextureManager::LoadSpriteImage(const std::string& fileName, uint32_t color
         }
     }
 
-    GLuint textureId{};
-    glGenTextures(1, &textureId);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, textureId);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glBindTexture(GL_TEXTURE_2D, 0);
-
-    return std::make_shared<Texture>(fileName, textureId, GL_TEXTURE_2D, width, height, false);
+    auto texture = std::make_shared<Texture>(fileName, pixels, TextureType::Texture2D, width, height, 0, ColorFormat::RGBA8, false);
+    texture->GenerateMipmaps();
+    texture->SetSampling(TextureWrap::Repeat, TextureFilter::LinearMipmap);
+    return texture;
 }
 
 void TextureManager::Preload()
 {
     // Create samplers
-    m_samplers.emplace(std::make_pair(GL_CLAMP_TO_EDGE, GL_LINEAR), std::make_shared<Sampler>(GL_CLAMP_TO_EDGE, GL_LINEAR));
-    m_samplers.emplace(std::make_pair(GL_CLAMP_TO_EDGE, GL_NEAREST), std::make_shared<Sampler>(GL_CLAMP_TO_EDGE, GL_NEAREST));
-    m_samplers.emplace(std::make_pair(GL_REPEAT, GL_LINEAR), std::make_shared<Sampler>(GL_REPEAT, GL_LINEAR));
-    m_samplers.emplace(std::make_pair(GL_REPEAT, GL_NEAREST), std::make_shared<Sampler>(GL_REPEAT, GL_NEAREST));
+    m_samplers.emplace(std::make_pair(TextureWrap::ClampToEdge, TextureFilter::Linear), std::make_shared<Sampler>(TextureWrap::ClampToEdge, TextureFilter::Linear));
+    m_samplers.emplace(std::make_pair(TextureWrap::ClampToEdge, TextureFilter::Nearest), std::make_shared<Sampler>(TextureWrap::ClampToEdge, TextureFilter::Nearest));
+    m_samplers.emplace(std::make_pair(TextureWrap::Repeat, TextureFilter::Linear), std::make_shared<Sampler>(TextureWrap::Repeat, TextureFilter::Linear));
+    m_samplers.emplace(std::make_pair(TextureWrap::Repeat, TextureFilter::Nearest), std::make_shared<Sampler>(TextureWrap::Repeat, TextureFilter::Nearest));
 
     int width{};
     int height{};
@@ -243,7 +229,7 @@ void TextureManager::Preload()
         if (imageData.get() != nullptr)
         {
             auto format = TextureFormatFromChannels(channels);
-            m_textures["idlem"] = std::make_shared<Texture>("idlem", reinterpret_cast<const void*>(imageData.get()), GL_TEXTURE_2D, width, height, 0, format, format, GL_UNSIGNED_BYTE, false);
+            m_textures["idlem"] = std::make_shared<Texture>("idlem", reinterpret_cast<const void*>(imageData.get()), TextureType::Texture2D, width, height, 0, format, false);
         }
     }
 
@@ -253,7 +239,7 @@ void TextureManager::Preload()
         if (imageData.get() != nullptr)
         {
             auto format = TextureFormatFromChannels(channels);
-            m_textures["idleheadphones"] = std::make_shared<Texture>("idleheadphones", reinterpret_cast<const void*>(imageData.get()), GL_TEXTURE_2D, width, height, 0, format, format, GL_UNSIGNED_BYTE, false);
+            m_textures["idleheadphones"] = std::make_shared<Texture>("idleheadphones", reinterpret_cast<const void*>(imageData.get()), TextureType::Texture2D, width, height, 0, format, false);
         }
     }
 
@@ -332,8 +318,8 @@ void TextureManager::PurgeTextures()
 
 auto TextureManager::TryLoadingTexture(const std::string& name) -> TextureSamplerDescriptor
 {
-    GLint wrapMode{0};
-    GLint filterMode{0};
+    TextureWrap wrapMode{};
+    TextureFilter filterMode{};
     std::string unqualifiedName;
 
     ExtractTextureSettings(name, wrapMode, filterMode, unqualifiedName);
@@ -346,12 +332,12 @@ auto TextureManager::TryLoadingTexture(const std::string& name) -> TextureSample
         TextureLoadData loadData;
         m_textureLoadCallback(unqualifiedName, loadData);
 
-        // Check if callback provided an existing OpenGL texture ID
+        // Check if callback provided an existing texture ID
         if (loadData.textureId != 0 && loadData.width > 0 && loadData.height > 0)
         {
             // App-provided textures are not owned by projectM - pass false for ownership
             auto newTexture = std::make_shared<Texture>(unqualifiedName, loadData.textureId,
-                                                        GL_TEXTURE_2D, loadData.width, loadData.height, true, false);
+                                                        TextureType::Texture2D, loadData.width, loadData.height, true, false);
             m_textures[lowerCaseUnqualifiedName] = newTexture;
             uint32_t memoryBytes = loadData.width * loadData.height * (loadData.channels > 0 ? loadData.channels : 4);
             m_textureStats.insert({lowerCaseUnqualifiedName, {memoryBytes}});
@@ -373,8 +359,8 @@ auto TextureManager::TryLoadingTexture(const std::string& name) -> TextureSample
             auto format = TextureFormatFromChannels(channels);
             auto newTexture = std::make_shared<Texture>(unqualifiedName,
                                                         reinterpret_cast<const void*>(loadData.data),
-                                                        GL_TEXTURE_2D, width, height, 0,
-                                                        format, format, GL_UNSIGNED_BYTE, true);
+                                                        TextureType::Texture2D, width, height, 0,
+                                                        format, true);
             if (!newTexture->Empty())
             {
                 m_textures[lowerCaseUnqualifiedName] = newTexture;
@@ -385,7 +371,7 @@ auto TextureManager::TryLoadingTexture(const std::string& name) -> TextureSample
             }
             else
             {
-                LOG_WARN("[TextureManager] Failed to create OpenGL texture from callback pixel data for \"" + unqualifiedName + "\"; falling back to filesystem");
+                LOG_WARN("[TextureManager] Failed to create texture from callback pixel data for \"" + unqualifiedName + "\"; falling back to filesystem");
             }
         }
     }
@@ -434,7 +420,7 @@ auto TextureManager::LoadTexture(const ScannedFile& file) -> std::shared_ptr<Tex
     }
 
     auto format = TextureFormatFromChannels(4);
-    auto newTexture = std::make_shared<Texture>(file.lowerCaseBaseName, reinterpret_cast<const void*>(imageData.get()), GL_TEXTURE_2D, width, height, 0, format, format, GL_UNSIGNED_BYTE, true);
+    auto newTexture = std::make_shared<Texture>(file.lowerCaseBaseName, reinterpret_cast<const void*>(imageData.get()), TextureType::Texture2D, width, height, 0, format, true);
 
     uint32_t const memoryBytes = width * height * 4; // RGBA, unsigned byte color channels.
     m_textures[file.lowerCaseBaseName] = newTexture;
@@ -516,51 +502,51 @@ void TextureManager::AddTextureFile(const std::string& fileName, const std::stri
     m_scannedTextureFiles.push_back(std::move(file));
 }
 
-void TextureManager::ExtractTextureSettings(const std::string& qualifiedName, GLint& wrapMode, GLint& filterMode, std::string& name)
+void TextureManager::ExtractTextureSettings(const std::string& qualifiedName, TextureWrap& wrapMode, TextureFilter& filterMode, std::string& name)
 {
     if (qualifiedName.length() <= 3 || qualifiedName.at(2) != '_')
     {
         name = qualifiedName;
-        filterMode = GL_LINEAR;
-        wrapMode = GL_REPEAT;
+        filterMode = TextureFilter::Linear;
+        wrapMode = TextureWrap::Repeat;
         return;
     }
 
     std::string lowerQualifiedName = Utils::ToLower(qualifiedName);
 
     // Default mode for user textures is "fw" (bilinear filtering + wrap).
-    wrapMode = GL_REPEAT;
-    filterMode = GL_LINEAR;
+    wrapMode = TextureWrap::Repeat;
+    filterMode = TextureFilter::Linear;
 
     if (lowerQualifiedName.substr(0, 3) == "fc_" || lowerQualifiedName.substr(0, 3) == "cf_")
     {
         name = qualifiedName.substr(3);
-        filterMode = GL_LINEAR;
-        wrapMode = GL_CLAMP_TO_EDGE;
+        filterMode = TextureFilter::Linear;
+        wrapMode = TextureWrap::ClampToEdge;
     }
     else if (lowerQualifiedName.substr(0, 3) == "fw_" || lowerQualifiedName.substr(0, 3) == "wf_")
     {
         name = qualifiedName.substr(3);
-        filterMode = GL_LINEAR;
-        wrapMode = GL_REPEAT;
+        filterMode = TextureFilter::Linear;
+        wrapMode = TextureWrap::Repeat;
     }
     else if (lowerQualifiedName.substr(0, 3) == "pc_" || lowerQualifiedName.substr(0, 3) == "cp_")
     {
         name = qualifiedName.substr(3);
-        filterMode = GL_NEAREST;
-        wrapMode = GL_CLAMP_TO_EDGE;
+        filterMode = TextureFilter::Nearest;
+        wrapMode = TextureWrap::ClampToEdge;
     }
     else if (lowerQualifiedName.substr(0, 3) == "pw_" || lowerQualifiedName.substr(0, 3) == "wp_")
     {
         name = qualifiedName.substr(3);
-        filterMode = GL_NEAREST;
-        wrapMode = GL_REPEAT;
+        filterMode = TextureFilter::Nearest;
+        wrapMode = TextureWrap::Repeat;
     }
     else
     {
         name = qualifiedName.substr(3); // Milkdrop also removes the XY_ prefix in the case nothing matches.
-        filterMode = GL_LINEAR;
-        wrapMode = GL_REPEAT;
+        filterMode = TextureFilter::Linear;
+        wrapMode = TextureWrap::Repeat;
     }
 }
 
@@ -576,20 +562,20 @@ void TextureManager::ScanTextures()
     }
 }
 
-uint32_t TextureManager::TextureFormatFromChannels(int channels)
+auto TextureManager::TextureFormatFromChannels(int channels) -> ColorFormat
 {
     switch (channels)
     {
         case 1:
-            return GL_RED;
+            return ColorFormat::R8;
         case 2:
-            return GL_RG;
+            return ColorFormat::RG8;
         case 3:
-            return GL_RGB;
+            return ColorFormat::RGB8;
         case 4:
-            return GL_RGBA;
+            return ColorFormat::RGBA8;
         default:
-            return 0;
+            return ColorFormat::None;
     }
 }
 

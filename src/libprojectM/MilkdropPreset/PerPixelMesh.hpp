@@ -66,7 +66,7 @@ public:
 
         static void InitializeAttributePointer(uint32_t attributeIndex)
         {
-            glVertexAttribPointer(attributeIndex, sizeof(BlendVertex) / sizeof(float), GL_FLOAT, GL_FALSE, sizeof(BlendVertex), nullptr);
+            Renderer::Graphics::Get().SetVertexAttribute(attributeIndex, sizeof(BlendVertex) / sizeof(float), sizeof(BlendVertex));
         }
     };
 
@@ -116,7 +116,7 @@ private:
 
         static void InitializeAttributePointer(uint32_t attributeIndex)
         {
-            glVertexAttribPointer(attributeIndex, sizeof(RadiusAngle) / sizeof(float), GL_FLOAT, GL_FALSE, sizeof(RadiusAngle), nullptr);
+            Renderer::Graphics::Get().SetVertexAttribute(attributeIndex, sizeof(RadiusAngle) / sizeof(float), sizeof(RadiusAngle));
         }
     };
 
@@ -131,7 +131,7 @@ private:
 
         static void InitializeAttributePointer(uint32_t attributeIndex)
         {
-            glVertexAttribPointer(attributeIndex, sizeof(ZoomRotWarp) / sizeof(float), GL_FLOAT, GL_FALSE, sizeof(ZoomRotWarp), nullptr);
+            Renderer::Graphics::Get().SetVertexAttribute(attributeIndex, sizeof(ZoomRotWarp) / sizeof(float), sizeof(ZoomRotWarp));
         }
     };
 
@@ -187,7 +187,7 @@ private:
 
     std::weak_ptr<Renderer::Shader> m_perPixelMeshShader;             //!< Special shader which calculates the per-pixel UV coordinates.
     std::unique_ptr<MilkdropShader> m_warpShader;                     //!< The warp shader. Either preset-defined or a default shader.
-    Renderer::Sampler m_perPixelSampler{GL_CLAMP_TO_EDGE, GL_LINEAR}; //!< The main texture sampler.
+    Renderer::Sampler m_perPixelSampler{Renderer::TextureWrap::ClampToEdge, Renderer::TextureFilter::Linear}; //!< The main texture sampler.
 };
 
 } // namespace MilkdropPreset

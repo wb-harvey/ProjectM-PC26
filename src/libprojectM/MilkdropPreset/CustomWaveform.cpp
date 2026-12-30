@@ -176,10 +176,8 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
 
     SmoothWave(points, colors);
 
-#ifndef USE_GLES
-    glDisable(GL_LINE_SMOOTH);
-#endif
-    glLineWidth(1);
+    Renderer::Graphics::Get().SetLineSmoothing(false);
+    Renderer::Graphics::Get().SetLineWidth(1.0f);
 
     // Additive wave drawing (vice overwrite)
     if (m_additive)
