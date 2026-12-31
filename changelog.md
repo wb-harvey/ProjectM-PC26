@@ -96,6 +96,11 @@ If a line number of a code block appears twice in a preset, the line directly be
 MilkDrop. Before, it was always the first one in the file. A few presets have a stray empty line further up, for example
 "BrainStain - re entry", and lost a part of their code.
 
+### Fixed: random colors
+
+The colors of `hue_shader` and `fShader` start at the same point each time a preset is loaded, as in MilkDrop. Before,
+they started at a random point, so a preset could look different each time.
+
 ### Fixed: shaders
 
 - `return;` in a function without a result.

@@ -7,8 +7,6 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
-#include <random>
-
 namespace libprojectM {
 namespace MilkdropPreset {
 
@@ -37,14 +35,6 @@ void PresetState::UpdateAudioTextures()
 PresetState::PresetState()
     : globalMemory(projectm_eval_memory_buffer_create())
 {
-    std::random_device randomDevice;
-    std::mt19937 randomGenerator(randomDevice());
-    std::uniform_int_distribution<> distrib(0, std::numeric_limits<int>::max());
-
-    hueRandomOffsets[0] = static_cast<float>(distrib(randomGenerator) % 64841L) * 0.01f;
-    hueRandomOffsets[1] = static_cast<float>(distrib(randomGenerator) % 53751L) * 0.01f;
-    hueRandomOffsets[2] = static_cast<float>(distrib(randomGenerator) % 42661L) * 0.01f;
-    hueRandomOffsets[3] = static_cast<float>(distrib(randomGenerator) % 31571L) * 0.01f;
 }
 
 PresetState::~PresetState()
