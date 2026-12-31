@@ -105,7 +105,8 @@ void PerPixelMesh::Draw(const PresetState& presetState,
     // Render the resulting mesh.
     // No blending between presets here, so we make sure blending is disabled.
     Renderer::BlendMode::SetBlendActive(false);
-    WarpedBlit(presetState, perFrameContext, static_cast<float>(*perFrameContext.decay), *perFrameContext.wrap > 0.0001f, false);
+    // MilkDrop wraps when "wrap" is above one half, so a preset that swings it between -1 and 1 wraps half of the time.
+    WarpedBlit(presetState, perFrameContext, static_cast<float>(*perFrameContext.decay), *perFrameContext.wrap > 0.5f, false);
 }
 
 auto PerPixelMesh::CalculateTextureCoordinates(const PresetState& presetState,
@@ -453,19 +454,26 @@ void PerPixelMesh::WarpedBlit(const PresetState& presetState,
         shader.SetUniformInt("useBlendVertices", useBlendVertices ? 1 : 0);
     }
 
-    assert(!presetState.mainTexture.expired());
-    presetState.mainTexture.lock()->Bind(0);
+    // The "wrap" setting belongs to the built-in warp only. A warp shader has bound its own
+    // samplers above: in MilkDrop "sampler_main" always wraps and only a prefix (sampler_fc_main,
+    // sampler_pc_main) clamps, whatever "wrap" says. Putting the setting on unit 0 here made a
+    // preset that turns "wrap" off draw its edge pixels across the picture.
+    if (!m_warpShader)
+    {
+        assert(!presetState.mainTexture.expired());
+        presetState.mainTexture.lock()->Bind(0);
 
-    // Set wrap mode and bind the sampler to get interpolation right.
-    if (wrap)
-    {
-        m_perPixelSampler.WrapMode(Renderer::TextureWrap::Repeat);
+        // Set wrap mode and bind the sampler to get interpolation right.
+        if (wrap)
+        {
+            m_perPixelSampler.WrapMode(Renderer::TextureWrap::Repeat);
+        }
+        else
+        {
+            m_perPixelSampler.WrapMode(Renderer::TextureWrap::ClampToEdge);
+        }
+        m_perPixelSampler.Bind(0);
     }
-    else
-    {
-        m_perPixelSampler.WrapMode(Renderer::TextureWrap::ClampToEdge);
-    }
-    m_perPixelSampler.Bind(0);
 
     m_warpMesh.Draw();
 
