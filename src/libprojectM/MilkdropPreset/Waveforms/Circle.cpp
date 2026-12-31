@@ -27,7 +27,7 @@ void Circle::GenerateVertices(const PresetState& presetState,
 
     const int sampleOffset{(Audio::WaveformSamples - m_samples) / 2};
 
-    const float inverseSamplesMinusOne{1.0f / static_cast<float>(m_samples)};
+    const float inverseSamplesMinusOne{1.0f / static_cast<float>(m_samples - 1)};
 
     for (int i = 0; i < m_samples; i++)
     {

@@ -416,8 +416,9 @@ void PerPixelMesh::WarpedBlit(const PresetState& presetState,
     glm::vec2 const texelOffsets{presetState.renderContext.texelOffsetX / static_cast<float>(presetState.renderContext.viewportSizeX),
                                  presetState.renderContext.texelOffsetY / static_cast<float>(presetState.renderContext.viewportSizeY)};
 
-    // Decay
-    decay = std::min(decay, 1.0f);
+    // Decay. MilkDrop passes it as a color with 8 bits, so it's cut down to a whole step of 1/255. For example, 0.98
+    // becomes 249/255 = 0.976. This adds up over the frames: without it, bright pictures become too bright.
+    decay = std::floor(std::min(decay, 1.0f) * 255.0f) / 255.0f;
 
     if (!m_warpShader)
     {

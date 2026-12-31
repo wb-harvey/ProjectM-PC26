@@ -32,6 +32,7 @@ add_executable(projectM-unittest
         AudioVariablesTest.cpp
         BeatDetectorTest.cpp
         BlendPatternTest.cpp
+        ColorTest.cpp
         DoublePresetFileTest.cpp
         EquationCompilerTest.cpp
         HLSLMilkdropCompatTest.cpp

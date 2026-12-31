@@ -163,6 +163,23 @@ public:
     }
 
     /**
+     * @brief Converts a color channel to 8 bits as MilkDrop does, and back to the range of [0.0, 1.0].
+     *
+     * The value is cut down to a whole step of 1/255 and wraps around above 1.0. A value of 0.01 becomes 2/255.
+     * @param x The color channel value to convert.
+     * @return The converted value. It's 0.0 if the value doesn't fit into an integer.
+     */
+    static auto ToByteSteps(double x) -> float
+    {
+        const double scaled = x * 255.0;
+        if (!(std::abs(scaled) < 2147483648.0))
+        {
+            return 0.0f;
+        }
+        return static_cast<float>(static_cast<int32_t>(scaled) & 0xFF) / 255.0f;
+    }
+
+    /**
      * @brief Initializes the attribute array pointer for this storage type.
      * @param attributeIndex the attribute index to use.
      */

@@ -28,6 +28,11 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
   in MilkDrop. Before, both read the new image, and the motion vectors were too weak.
 - Waveforms in images narrower than 1,440 pixels have as many points as in MilkDrop, up to a third of the width. Before,
   their number was divided by three.
+- The decay value is cut down to a whole step of 1/255, as in MilkDrop. Before, pictures with a strong feedback became too
+  bright.
+- The points of the circular waveform have the same angles as in MilkDrop. The last one was a step short of the full circle.
+- Custom waves have the same brightness as in MilkDrop. Before, many were too bright: waves of dots had almost twice as
+  many dots, lines had an extra point after each segment, and colors were not cut down to whole steps of 1/255.
 - Motion vectors are not upside down anymore.
 - Images with transparent parts keep their colors, as in MilkDrop. Before, the colors were multiplied by the transparency.
 - The playlist library removes presets which can't be loaded from the playlist. It tries up to 500 others.

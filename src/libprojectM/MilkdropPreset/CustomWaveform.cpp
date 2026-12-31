@@ -165,16 +165,33 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
         points[sample] = Renderer::Point(static_cast<float>((*m_perPointContext.x * 2.0 - 1.0) * m_presetState.renderContext.invAspectX),
                                          static_cast<float>((*m_perPointContext.y * -2.0 + 1.0) * m_presetState.renderContext.invAspectY));
 
-        colors[sample] = Renderer::Color::Modulo(Renderer::Color(static_cast<float>(*m_perPointContext.r),
-                                                                 static_cast<float>(*m_perPointContext.g),
-                                                                 static_cast<float>(*m_perPointContext.b),
-                                                                 static_cast<float>(*m_perPointContext.a * opacity)));
+        // MilkDrop stores the color of each point with 8 bits per channel. With a low opacity, the difference adds up
+        // over the frames: without this, such waves become too bright.
+        colors[sample] = Renderer::Color(Renderer::Color::ToByteSteps(*m_perPointContext.r),
+                                         Renderer::Color::ToByteSteps(*m_perPointContext.g),
+                                         Renderer::Color::ToByteSteps(*m_perPointContext.b),
+                                         Renderer::Color::ToByteSteps(*m_perPointContext.a * opacity));
 
         thickness[sample] = std::min(std::max(static_cast<float>(*m_perPointContext.thickness), 0.0f), 50.0f);
         isSmooth = isSmooth || thickness[sample] > 0.0f;
     }
 
-    SmoothWave(points, colors);
+    if (m_useDots)
+    {
+        // As in MilkDrop, only lines are smoothed. Smoothing dots would add another dot after each one.
+        auto& indices = m_mesh.Indices();
+        for (size_t index = 0; index < points.size(); index++)
+        {
+            m_mesh.Vertices()[index] = points[index];
+            m_mesh.Colors()[index] = colors[index];
+        }
+        indices.Resize(points.size());
+        indices.MakeContinuous();
+    }
+    else
+    {
+        SmoothWave(points, colors);
+    }
 
     Renderer::Graphics::Get().SetLineSmoothing(false);
     Renderer::Graphics::Get().SetLineWidth(1.0f);
@@ -197,13 +214,20 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
 
     if (isSmooth)
     {
-        // The smoothed line has an additional point after each original one.
+        // A smoothed line has an additional point after each original one, dots don't.
         std::vector<ThickLine::Vertex> line(m_mesh.Indices().Size());
         for (size_t i = 0; i < line.size(); i++)
         {
             line[i].point = m_mesh.Vertices()[i];
             line[i].color = m_mesh.Colors()[i];
-            line[i].thickness = i % 2 == 0 ? thickness[i / 2] : (thickness[i / 2] + thickness[i / 2 + 1]) * 0.5f;
+            if (m_useDots)
+            {
+                line[i].thickness = thickness[i];
+            }
+            else
+            {
+                line[i].thickness = i % 2 == 0 ? thickness[i / 2] : (thickness[i / 2] + thickness[i / 2 + 1]) * 0.5f;
+            }
         }
 
         auto const width = m_presetState.renderContext.viewportSizeX;
@@ -268,12 +292,6 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
         Renderer::Graphics::Get().SetPointSize(pointSize);
         m_mesh.Draw();
         Renderer::Graphics::Get().SetPointSize(1);
-
-        if (!m_useDots)
-        {
-            // Direct3D 9 also draws the last pixel of each line segment, see Waveform::Draw().
-            m_mesh.DrawPoints(1, static_cast<uint32_t>(smoothedVertexCount) - 1);
-        }
     }
 
     m_mesh.Unbind();
