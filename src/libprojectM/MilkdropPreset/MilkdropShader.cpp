@@ -7,8 +7,11 @@
 #include <MilkdropStaticShaders.hpp>
 
 #include <GLSLGenerator.h>
+#include <HLSLGenerator.h>
 #include <HLSLParser.h>
 #include <Logging.hpp>
+
+#include <Renderer/Graphics.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
@@ -876,7 +879,6 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
         shaderTypeString = "buffer";
     }
 
-    M4::GLSLGenerator generator;
     M4::Allocator allocator;
 
     M4::HLSLTree tree(&allocator);
@@ -957,7 +959,22 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
         throw Renderer::ShaderException("[MilkdropShader] Error translating HLSL " + shaderTypeString + " shader: HLSL parsing failed.");
     }
 
+    if (Renderer::Graphics::Get().Language() == Renderer::ShaderLanguage::HLSL)
+    {
+        try
+        {
+            CompileHLSL(tree);
+        }
+        catch (const Renderer::ShaderException& ex)
+        {
+            LOG_DEBUG("[MilkdropShader] Failed " + shaderTypeString + " shader code:\n" + program);
+            throw Renderer::ShaderException("[MilkdropShader] Error compiling the " + shaderTypeString + " shader for Direct3D 11: " + ex.message());
+        }
+        return;
+    }
+
     // Then generate GLSL from the resulting parser tree
+    M4::GLSLGenerator generator;
     if (!generator.Generate(&tree, M4::GLSLGenerator::Target_FragmentShader,
                             MilkdropStaticShaders::Get()->GetGlslGeneratorVersion(),
                             "PS", M4::GLSLGenerator::Options(M4::GLSLGenerator::Flag_AlternateNanPropagation)))
@@ -989,6 +1006,39 @@ void MilkdropShader::TranspileHLSLShader(const PresetState& presetState, std::st
             throw;
         }
         m_shader.CompileProgram(vertexShader, glsl);
+    }
+}
+
+void MilkdropShader::CompileHLSL(M4::HLSLTree& tree)
+{
+    auto const compile = [&](unsigned int flags) {
+        M4::HLSLGenerator generator;
+        if (!generator.Generate(&tree, "PS", flags))
+        {
+            throw Renderer::ShaderException("HLSL generating failed.");
+        }
+
+        std::string const code = generator.GetResult();
+        LOG_TRACE("[MilkdropShader] HLSL shader code for Direct3D 11:\n" + code);
+        m_shader.CompileProgram(m_type == ShaderType::WarpShader
+                                    ? MilkdropStaticShaders::Get()->GetPresetWarpVertexShader()
+                                    : MilkdropStaticShaders::Get()->GetPresetCompVertexShader(),
+                                code);
+    };
+
+    try
+    {
+        compile(0);
+    }
+    catch (const Renderer::ShaderException& ex)
+    {
+        // The compiler has to unroll loops to calculate which mipmap is used in them. If it can't, always use the first one.
+        if (ex.message().find("X3511") == std::string::npos && ex.message().find("X3570") == std::string::npos &&
+            ex.message().find("X4014") == std::string::npos)
+        {
+            throw;
+        }
+        compile(M4::HLSLGenerator::Flag_NoGradients);
     }
 }
 

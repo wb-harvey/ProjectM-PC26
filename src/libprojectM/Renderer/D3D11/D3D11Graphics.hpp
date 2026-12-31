@@ -240,6 +240,12 @@ private:
     auto BindAttributes(Program& program) -> bool;
 
     /**
+     * @brief Creates the rasterizer state used for all drawing, if it doesn't exist yet.
+     * @return False if it couldn't be created.
+     */
+    auto CreateRasterizerState() -> bool;
+
+    /**
      * @brief Prepares everything for drawing, except for the indices and the topology.
      * @return true if there is anything to draw with and to.
      */
@@ -296,7 +302,6 @@ private:
     D3D11_VIEWPORT m_viewport{};
     bool m_blending{false};
     std::array<BlendFunction, 4> m_blendFunctions{{BlendFunction::One, BlendFunction::Zero, BlendFunction::One, BlendFunction::Zero}};
-    bool m_lineSmoothing{false};
 
     // Output
     ComPtr<ID3D11RenderTargetView> m_outputTarget; //!< The application's image.
@@ -308,8 +313,8 @@ private:
     std::array<ID3D11RenderTargetView*, MaxColorBuffers> m_boundTargets{}; //!< The images currently drawn to.
     std::map<uint64_t, ComPtr<ID3D11BlendState>> m_blendStates;
     std::array<ComPtr<ID3D11SamplerState>, 8> m_samplerStates;
-    std::array<ComPtr<ID3D11RasterizerState>, 2> m_rasterizerStates; //!< Without and with smooth lines.
-    ComPtr<ID3D11Buffer> m_attributeValueBuffer;                     //!< Contains m_attributeValues.
+    ComPtr<ID3D11RasterizerState> m_rasterizerState;
+    ComPtr<ID3D11Buffer> m_attributeValueBuffer; //!< Contains m_attributeValues.
     bool m_attributeValuesChanged{true};
     Buffer m_temporaryIndices;                                       //!< The indices of translated shapes.
     std::array<ComPtr<ID3D11ShaderResourceView>, 2> m_emptyTextures; //!< Read if no flat or volume texture is bound.

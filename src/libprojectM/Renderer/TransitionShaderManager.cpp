@@ -1,19 +1,26 @@
 #include "Renderer/TransitionShaderManager.hpp"
 
 #include "BuiltInTransitionsResources.hpp"
+#include "Renderer/Graphics.hpp"
 
 namespace libprojectM {
 namespace Renderer {
 
 TransitionShaderManager::TransitionShaderManager()
-    : m_transitionShaders({CompileTransitionShader(kTransitionShaderBuiltInCircleGlsl330),
+    : m_mersenneTwister(m_randomDevice())
+{
+    // There are no transitions for Direct3D 11 yet.
+    if (Graphics::Get().Language() == ShaderLanguage::HLSL)
+    {
+        return;
+    }
+
+    m_transitionShaders = {CompileTransitionShader(kTransitionShaderBuiltInCircleGlsl330),
                            CompileTransitionShader(kTransitionShaderBuiltInPlasmaGlsl330),
                            CompileTransitionShader(kTransitionShaderBuiltInSimpleBlendGlsl330),
                            CompileTransitionShader(kTransitionShaderBuiltInSweepGlsl330),
                            CompileTransitionShader(kTransitionShaderBuiltInWarpGlsl330),
-                           CompileTransitionShader(kTransitionShaderBuiltInZoomBlurGlsl330)})
-    , m_mersenneTwister(m_randomDevice())
-{
+                           CompileTransitionShader(kTransitionShaderBuiltInZoomBlurGlsl330)};
 }
 
 auto TransitionShaderManager::RandomTransition() -> std::shared_ptr<Shader>

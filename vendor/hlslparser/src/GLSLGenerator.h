@@ -20,6 +20,12 @@
 namespace M4
 {
 
+// Also used by HLSLGenerator.
+bool IsFloatVectorOrScalar(const HLSLType& type);
+bool IsConstantValue(const HLSLExpression* expression);
+bool IsSimpleLValue(const HLSLExpression* expression);
+HLSLType GetComparedVectorType(const HLSLType& lhs, const HLSLType& rhs, HLSLBinaryOp op);
+
 class GLSLGenerator
 {
 

@@ -490,7 +490,7 @@ void D3D11Graphics::SetOutput(ID3D11RenderTargetView* target)
 void D3D11Graphics::FinishFrame()
 {
     auto* const image = ShaderView(m_output);
-    if (!m_outputTarget || image == nullptr)
+    if (!m_outputTarget || image == nullptr || !CreateRasterizerState())
     {
         return;
     }
@@ -523,7 +523,7 @@ void D3D11Graphics::FinishFrame()
     m_context->DSSetShader(nullptr, nullptr, 0);
     m_context->PSSetShader(m_outputPixelShader.Get(), nullptr, 0);
     m_context->PSSetShaderResources(0, 1, &image);
-    m_context->RSSetState(m_rasterizerStates[0].Get());
+    m_context->RSSetState(m_rasterizerState.Get());
     m_context->RSSetViewports(1, &viewport);
     m_context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
     m_context->OMSetDepthStencilState(nullptr, 0);
@@ -1482,7 +1482,8 @@ void D3D11Graphics::SetBlendFunction(BlendFunction source, BlendFunction destina
 
 void D3D11Graphics::SetLineSmoothing(bool enable)
 {
-    m_lineSmoothing = enable;
+    // Milkdrop has no smooth lines, and most OpenGL drivers ignore this setting.
+    static_cast<void>(enable);
 }
 
 void D3D11Graphics::SetLineWidth(float width)
@@ -1766,6 +1767,21 @@ auto D3D11Graphics::BindAttributes(Program& program) -> bool
     return true;
 }
 
+auto D3D11Graphics::CreateRasterizerState() -> bool
+{
+    if (m_rasterizerState)
+    {
+        return true;
+    }
+
+    // Unlike the default state, this one also draws the back of triangles.
+    D3D11_RASTERIZER_DESC description{};
+    description.FillMode = D3D11_FILL_SOLID;
+    description.CullMode = D3D11_CULL_NONE;
+    description.DepthClipEnable = TRUE;
+    return Succeeded(m_device->CreateRasterizerState(&description, &m_rasterizerState), "create the rasterizer state");
+}
+
 auto D3D11Graphics::PrepareDraw() -> bool
 {
     auto* const program = Find(m_programs, m_program);
@@ -1785,18 +1801,9 @@ auto D3D11Graphics::PrepareDraw() -> bool
         return false;
     }
 
-    auto& rasterizerState = m_rasterizerStates[m_lineSmoothing ? 1 : 0];
-    if (!rasterizerState)
+    if (!CreateRasterizerState())
     {
-        D3D11_RASTERIZER_DESC description{};
-        description.FillMode = D3D11_FILL_SOLID;
-        description.CullMode = D3D11_CULL_NONE;
-        description.DepthClipEnable = TRUE;
-        description.AntialiasedLineEnable = m_lineSmoothing ? TRUE : FALSE;
-        if (!Succeeded(m_device->CreateRasterizerState(&description, &rasterizerState), "create a rasterizer state"))
-        {
-            return false;
-        }
+        return false;
     }
 
     BindTargets(targets);
@@ -1809,7 +1816,7 @@ auto D3D11Graphics::PrepareDraw() -> bool
     m_context->DSSetShader(nullptr, nullptr, 0);
     m_context->GSSetShader(nullptr, nullptr, 0);
     m_context->PSSetShader(program->pixelShader.Get(), nullptr, 0);
-    m_context->RSSetState(rasterizerState.Get());
+    m_context->RSSetState(m_rasterizerState.Get());
     m_context->RSSetViewports(1, &m_viewport);
     m_context->OMSetDepthStencilState(nullptr, 0);
 
@@ -1852,6 +1859,15 @@ void D3D11Graphics::DrawShapes(PrimitiveType type, const uint32_t* indices, uint
     }
 
     m_context->IASetPrimitiveTopology(topology);
+
+    if (type == PrimitiveType::Points)
+    {
+        // Between two pixels, a point belongs to the left one in Direct3D and to the right one in OpenGL. Thick lines are
+        // moved by half a pixel, so this happens often. Move the points by the smallest distance Direct3D knows.
+        auto viewport = m_viewport;
+        viewport.TopLeftX += 1.0f / 256.0f;
+        m_context->RSSetViewports(1, &viewport);
+    }
 
     // Direct3D has no line loops and triangle fans.
     if (type == PrimitiveType::LineLoop || type == PrimitiveType::TriangleFan)

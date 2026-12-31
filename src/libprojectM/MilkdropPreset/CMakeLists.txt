@@ -16,6 +16,13 @@ set(SHADER_FILES
 
 # The same shaders for Direct3D 11. Found by their names.
 set(HLSL_SHADER_FILES
+        Shaders/Blur1FragmentShaderHlsl50.frag
+        Shaders/Blur2FragmentShaderHlsl50.frag
+        Shaders/BlurVertexShaderHlsl50.vert
+        Shaders/PresetCompVertexShaderHlsl50.vert
+        Shaders/PresetMotionVectorsVertexShaderHlsl50.vert
+        Shaders/PresetWarpFragmentShaderHlsl50.frag
+        Shaders/PresetWarpVertexShaderHlsl50.vert
         Shaders/TexturedDrawFragmentShaderHlsl50.frag
         Shaders/TexturedDrawVertexShaderHlsl50.vert
         Shaders/UntexturedDrawFragmentShaderHlsl50.frag

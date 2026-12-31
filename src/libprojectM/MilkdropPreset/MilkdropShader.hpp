@@ -17,6 +17,10 @@
 #include <utility>
 #include <vector>
 
+namespace M4 {
+class HLSLTree;
+} // namespace M4
+
 namespace libprojectM {
 namespace MilkdropPreset {
 
@@ -133,6 +137,12 @@ private:
      * @param program The shader to transpile.
      */
     void TranspileHLSLShader(const PresetState& presetState, std::string& program);
+
+    /**
+     * @brief Compiles the parsed shader code for Direct3D 11.
+     * @param tree The syntax tree of the shader.
+     */
+    void CompileHLSL(M4::HLSLTree& tree);
 
     /**
      * @brief Rewrites the NaN-safe multiply helpers from an if/else into a single select.

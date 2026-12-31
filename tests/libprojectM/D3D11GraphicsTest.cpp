@@ -3,7 +3,11 @@
 #endif
 
 #include <Audio/FrameAudioData.hpp>
+#include <HLSLGenerator.h>
+#include <HLSLParser.h>
+#include <HLSLTree.h>
 #include <MilkdropStaticShaders.hpp>
+#include <ProjectM.hpp>
 #include <Renderer/CopyTexture.hpp>
 #include <Renderer/D3D11/D3D11Graphics.hpp>
 #include <Renderer/Framebuffer.hpp>
@@ -21,6 +25,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -222,6 +227,67 @@ protected:
         mesh.Draw();
         texture.Unbind(3);
         Sampler::Unbind(3);
+    }
+
+    /// Translates the shader code of a preset, with "PS" as the entry point. Returns an empty string on failure.
+    static auto Translate(const std::string& code, unsigned int flags = 0) -> std::string
+    {
+        M4::Allocator allocator;
+        M4::HLSLTree tree(&allocator);
+        M4::HLSLParser parser(&allocator, &tree);
+        M4::HLSLGenerator generator;
+        if (!parser.Parse("test.hlsl", code.c_str(), code.size()) || !generator.Generate(&tree, "PS", flags))
+        {
+            return {};
+        }
+        return generator.GetResult();
+    }
+
+    /**
+     * Runs shader code of a preset and returns the color. The code can use the uniforms zero, one, two and vec (1, 2, 3, 4),
+     * whose values are unknown to the compiler, and sets "ret".
+     */
+    auto Run(const std::string& body, const std::string& globals = {}, unsigned int flags = 0) -> Pixel
+    {
+        auto const code = Translate("uniform float zero; uniform float one; uniform float two; uniform float4 vec;\n"
+                                    "uniform sampler2D image;\n" +
+                                        globals +
+                                        "\nvoid PS(float4 color : COLOR, float2 uv : TEXCOORD0, float2 rad_ang : TEXCOORD1, out float4 ret : COLOR)\n{\n" +
+                                        body + "\n}\n",
+                                    flags);
+        if (code.empty())
+        {
+            ADD_FAILURE() << "Not translated: " << body;
+            return {};
+        }
+
+        Shader shader;
+        try
+        {
+            shader.CompileProgram(MilkdropPreset::MilkdropStaticShaders::Get()->GetPresetCompVertexShader(), code);
+        }
+        catch (const ShaderException& exception)
+        {
+            ADD_FAILURE() << body << "\n" << exception.message() << "\n" << code;
+            return {};
+        }
+
+        Mesh mesh(VertexBufferUsage::StaticDraw, false, true);
+        mesh.SetRenderPrimitiveType(Mesh::PrimitiveType::TriangleStrip);
+        mesh.SetVertexCount(4);
+        mesh.Vertices().Set({{-1.0f, 1.0f}, {1.0f, 1.0f}, {-1.0f, -1.0f}, {1.0f, -1.0f}});
+        mesh.UVs().Set({{0.0f, 1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}});
+        mesh.Update();
+
+        m_graphics->Clear(0.0f, 0.0f, 0.0f, 0.0f);
+        shader.Bind();
+        shader.SetUniformFloat("one", 1.0f);
+        shader.SetUniformFloat("two", 2.0f);
+        shader.SetUniformFloat4("vec", {1.0f, 2.0f, 3.0f, 4.0f});
+        shader.SetUniformInt("image", 0);
+        mesh.Draw();
+        Shader::Unbind();
+        return At(Read(), 5, 5);
     }
 
     ComPtr<ID3D11Device> m_device;
@@ -562,6 +628,23 @@ TEST_F(D3D11GraphicsTest, Shapes)
     std::vector<Point> const corners{{x(8), y(6)}, {x(23), y(6)}, {x(23), y(17)}, {x(8), y(17)}};
 
     EXPECT_EQ(count(Mesh::PrimitiveType::Points, corners), 4);
+
+    // Exactly between two pixels, the right one is used as in OpenGL.
+    m_graphics->Clear(0.0f, 0.0f, 0.0f, 1.0f);
+    DrawShape(Mesh::PrimitiveType::Points, {{0.0f, y(6)}}, white);
+    auto const point = Read();
+    EXPECT_EQ(CountNotBlack(point), 1);
+    EXPECT_TRUE(Near(At(point, Width / 2, Height - 7), {{255, 255, 255, 255}}));
+
+    // Lines are never smooth.
+    m_graphics->SetLineSmoothing(true);
+    m_graphics->Clear(0.0f, 0.0f, 0.0f, 1.0f);
+    DrawShape(Mesh::PrimitiveType::Lines, {{x(3), y(3)}, {x(25), y(11)}}, white);
+    m_graphics->SetLineSmoothing(false);
+    for (auto const& pixel : Read())
+    {
+        EXPECT_TRUE(pixel[0] == 0 || pixel[0] == 255);
+    }
     EXPECT_EQ(count(Mesh::PrimitiveType::LineLoop, corners), 2 * (15 + 11));
     EXPECT_EQ(count(Mesh::PrimitiveType::LineLoop, corners, {0, 1, 2}), count(Mesh::PrimitiveType::LineStrip, corners, {0, 1, 2, 0}));
     EXPECT_NEAR(count(Mesh::PrimitiveType::Lines, corners), 2 * 15, 1);
@@ -794,4 +877,154 @@ TEST_F(D3D11GraphicsTest, DrawsTouches)
     {
         EXPECT_TRUE(pixel[0] == 0 && pixel[2] == 0);
     }
+}
+
+TEST_F(D3D11GraphicsTest, PresetShadersCalculateLikeShaderModel3)
+{
+    struct Case {
+        std::string expression;
+        std::string expected;
+    };
+    for (auto const& test : std::vector<Case>{
+             // Would be infinite or not a number
+             {"zero * log(zero)", "0.0"},
+             {"zero / zero", "0.0"},
+             {"min(one / zero, 5.0)", "5.0"},
+             {"sqrt(-two * two)", "2.0"},
+             {"pow(-two, 2.0)", "4.0"},
+             {"pow(-two, two)", "4.0"},
+             {"pow(zero, zero)", "1.0"},
+             {"length(normalize(vec.xyz * zero))", "0.0"},
+             {"fmod(two, zero)", "0.0"},
+             {"atan2(zero, zero)", "0.0"},
+             {"tanh(two * 500.0)", "1.0"},
+             {"log2(-two)", "1.0"},
+             // Everything else
+             {"atan2(one, zero)", "1.5708"},
+             {"atan2(-one, -one)", "-2.3562"},
+             {"fmod(-two - 1.5, two)", "-1.5"},
+             {"(two + 5.0) % 4.0", "3.0"},
+             {"acos(one)", "0.0"},
+             {"asin(one)", "1.5708"},
+             {"dot(vec.xyz, vec.wzy)", "16.0"},
+             {"length(normalize(vec.xyz))", "1.0"},
+             {"vec * (one > zero)", "vec"},
+             {"(vec > 2.0) * 1.0", "float4(0, 0, 1, 1)"},
+             {"float4(vec.xy, 7, vec.w)", "float4(1, 2, 7, 4)"},
+             {"mul(vec.xy, float2x2(1, 2, 3, 4))", "float2(7, 10)"},
+             {"mul(float2x2(1, 2, 3, 4), vec.xy)", "float2(5, 11)"},
+             {"int(two * 1.7) / 2", "1.0"},
+             {"lerp(vec, 0, 0.5)", "vec / 2"},
+             {"one ? vec.x : vec.y", "1.0"},
+         })
+    {
+        EXPECT_TRUE(Near(Run("float4 result = " + test.expression + ";\nfloat4 expected = " + test.expected +
+                             ";\nfloat4 difference = abs(result - expected);\n"
+                             "ret = (difference.x < 0.001 && difference.y < 0.001) ? float4(0, 1, 0, 1) : float4(1, 0, 0, 1);"),
+                         {{0, 255, 0, 255}}))
+            << test.expression;
+    }
+}
+
+TEST_F(D3D11GraphicsTest, PresetShaderLanguage)
+{
+    Pixel const green{{0, 255, 0, 255}};
+
+    // Names which are reserved in shader model 5, or have the prefix of the generated ones
+    EXPECT_TRUE(Near(Run("float line = one; float v_x = v_uniform; float triangle = line + v_x; ret = float4(0, triangle, 0, 1);",
+                         "uniform float v_uniform;"),
+                     green));
+
+    // The initial value of a variable uses a hidden one with the same name.
+    EXPECT_TRUE(Near(Run("float x = one; ret = 0; { float x = x * 0.5, y = x; ret.y = x + y; } ret.w = x;"), green));
+    EXPECT_TRUE(Near(Run("float x = one; ret = 0; { float x = x * 0.5; for (float y = x; y < 0.6; y += 1.0) { ret.y += y * 2.0; } } ret.w = x;"), green));
+
+    // Values which are never set
+    EXPECT_TRUE(Near(Run("float4 unset; ret = unset + float4(0, 1, 0, 1); ret.x += Missing(one);", "float Missing(float x) { if (x < 0.0) { return 1.0; } }"), green));
+
+    // Global variables can be changed, and the entry point's result can be read.
+    EXPECT_TRUE(Near(Run("counter += 1.0; Add(ret); ret.y -= one; ret.xz = 0;",
+                         "float counter = 1.0; void Add(inout float4 value) { value = counter; }"),
+                     green));
+
+    // Loops, arrays and structures
+    EXPECT_TRUE(Near(Run("float values[3] = {0.25, 0.25, 0.5}; Data data; data.sum = 0;\n"
+                         "for (int i = 0; i < 3; i++) { data.sum += values[i]; }\n"
+                         "int n = 0; while (n < 5) { n++; if (n == 3) { break; } }\n"
+                         "ret = float4(0, data.sum, n - 3, 1);",
+                         "struct Data { float sum; };"),
+                     green));
+
+    // Errors
+    EXPECT_TRUE(Translate("float4 Other() { return 1; }").empty());
+    EXPECT_TRUE(Translate("void PS(out float4 ret) { ret = 1; }").empty());
+    EXPECT_TRUE(Translate("void PS(float2 uv : TEXCOORD0) { }").empty());
+}
+
+TEST_F(D3D11GraphicsTest, PresetShadersReadTextures)
+{
+    uint8_t const data[] = {0, 51, 102, 255};
+    Texture const texture("test", data, TextureType::Texture2D, 1, 1, 0, ColorFormat::RGBA8, false);
+    texture.Bind(0, std::make_shared<Sampler>(TextureWrap::Repeat, TextureFilter::Nearest));
+
+    Pixel const expected{{0, 51, 102, 255}};
+    std::string const readFunction{"float4 Read(sampler2D s, float2 uv) { return tex2D(s, uv); }"};
+    EXPECT_TRUE(Near(Run("ret = tex2D(image, uv);"), expected));
+    EXPECT_TRUE(Near(Run("ret = tex2Dlod(image, float4(uv, 0, 0));"), expected));
+    EXPECT_TRUE(Near(Run("ret = tex2Dbias(image, float4(uv, 0, 1));"), expected));
+    EXPECT_TRUE(Near(Run("ret = Read(image, uv);", readFunction), expected));
+
+    // Gradients aren't available in a loop with an unknown number of repetitions.
+    std::string const loop{"ret = 0; float2 p = uv; while (p.x < 40.0 + zero) { p.x += tex2D(image, p).z + 0.7; } ret = tex2D(image, p);"};
+    EXPECT_TRUE(Near(Run(loop, {}, M4::HLSLGenerator::Flag_NoGradients), expected));
+
+    texture.Unbind(0);
+    Sampler::Unbind(0);
+}
+
+TEST_F(D3D11GraphicsTest, DrawsPresets)
+{
+    struct TestProjectM : ProjectM {
+        void PresetSwitchFailedEvent(const std::string&, const std::string& message) const override
+        {
+            ADD_FAILURE() << message;
+        }
+    };
+
+    auto const draw = [&](const std::string& preset, int frames) {
+        TestProjectM projectM;
+        projectM.SetWindowSize(Width, Height);
+        projectM.SetPresetLocked(true);
+        std::istringstream stream("[preset00]\nfWaveAlpha=0\nnWaveMode=0\nper_frame_1=wave_a=0;\n" + preset);
+        projectM.LoadPresetData(stream, false);
+        for (int frame = 0; frame < frames; frame++)
+        {
+            projectM.SetFrameTime(1.0 + frame / 30.0);
+            projectM.RenderFrame();
+        }
+        return Read();
+    };
+
+    // Without shaders: a border drawn over the warped image
+    std::string const border{"fDecay=1\nfGammaAdj=1\nfVideoEchoAlpha=0\nob_size=0.5\nob_r=0\nob_g=1\nob_b=0\nob_a=1\n"};
+    EXPECT_TRUE(Near(At(draw(border, 2), 1, 1), {{0, 255, 0, 255}}, 3));
+
+    // With shaders: the composite shader reads what the warp shader has drawn.
+    std::string const version{"MILKDROP_PRESET_VERSION=201\nPSVERSION=2\nPSVERSION_WARP=2\nPSVERSION_COMP=2\n"};
+    auto const pixels = draw(version + "warp_1=`shader_body\nwarp_2=`{\nwarp_3=`ret = float3(uv.x, uv.y, 0.4);\nwarp_4=`}\n"
+                                       "comp_1=`shader_body\ncomp_2=`{\ncomp_3=`ret = tex2D(sampler_main, uv).xyz;\ncomp_4=`}\n",
+                             3);
+    for (auto const& position : {std::pair<int, int>{4, 3}, {27, 3}, {4, 20}, {27, 20}})
+    {
+        // In shaders, the image starts at the top.
+        int const x = static_cast<int>(std::lround((static_cast<float>(position.first) + 0.5f) / Width * 255.0f));
+        int const y = static_cast<int>(std::lround((static_cast<float>(position.second) + 0.5f) / Height * 255.0f));
+        EXPECT_TRUE(Near(At(pixels, position.first, position.second), {{x, y, 102, 255}}, 9)) << position.first << ", " << position.second;
+    }
+
+    // The blurred image of an even color has the same color.
+    auto const blurred = draw(version + "warp_1=`shader_body\nwarp_2=`{\nwarp_3=`ret = float3(0.2, 0.4, 0.6);\nwarp_4=`}\n"
+                                        "comp_1=`shader_body\ncomp_2=`{\ncomp_3=`ret = GetBlur3(uv);\ncomp_4=`}\n",
+                              4);
+    EXPECT_TRUE(Near(At(blurred, Width / 2, Height / 2), {{51, 102, 153, 255}}, 12));
 }

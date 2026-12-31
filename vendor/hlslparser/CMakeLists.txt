@@ -5,6 +5,8 @@ add_library(hlslparser OBJECT
         src/Engine.h
         src/GLSLGenerator.cpp
         src/GLSLGenerator.h
+        src/HLSLGenerator.cpp
+        src/HLSLGenerator.h
         src/HLSLParser.cpp
         src/HLSLParser.h
         src/HLSLTokenizer.cpp

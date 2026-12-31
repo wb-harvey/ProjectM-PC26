@@ -186,7 +186,7 @@ static int GetFunctionArguments(HLSLFunctionCall* functionCall, HLSLExpression* 
     return numArguments;
 }
 
-static bool IsFloatVectorOrScalar(const HLSLType& type)
+bool IsFloatVectorOrScalar(const HLSLType& type)
 {
     return !type.array && type.baseType >= HLSLBaseType_Float && type.baseType <= HLSLBaseType_Float4;
 }
@@ -202,7 +202,7 @@ static bool IsNonZeroLiteral(const HLSLExpression* expression)
 }
 
 /* True if the value is known at compile time: numbers, and vectors made of numbers. */
-static bool IsConstantValue(const HLSLExpression* expression)
+bool IsConstantValue(const HLSLExpression* expression)
 {
     switch (expression->nodeType)
     {
@@ -233,7 +233,7 @@ static bool IsConstantValue(const HLSLExpression* expression)
 }
 
 /* True if the expression can be written twice without repeating a side effect. */
-static bool IsSimpleLValue(const HLSLExpression* expression)
+bool IsSimpleLValue(const HLSLExpression* expression)
 {
     while (expression->nodeType == HLSLNodeType_MemberAccess)
     {
@@ -823,7 +823,7 @@ const HLSLType* commonScalarType(const HLSLType& lhs, const HLSLType& rhs)
 
 // Both sides of a comparison with a vector need the same type in GLSL. As in HLSL, the longer vector is cut off, and
 // whole numbers and truth values become the type of the other side.
-static HLSLType GetComparedVectorType(const HLSLType& lhs, const HLSLType& rhs, HLSLBinaryOp op)
+HLSLType GetComparedVectorType(const HLSLType& lhs, const HLSLType& rhs, HLSLBinaryOp op)
 {
     auto const& left = baseTypeDescriptions[lhs.baseType];
     auto const& right = baseTypeDescriptions[rhs.baseType];
