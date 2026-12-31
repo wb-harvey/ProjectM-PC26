@@ -43,7 +43,13 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 - Motion vectors are not upside down anymore. Those of a still image are one pixel long, as in MilkDrop. They were longer,
   which made some presets too bright.
 - Images with transparent parts keep their colors, as in MilkDrop. Before, the colors were multiplied by the transparency.
-- The playlist library removes presets which can't be loaded from the playlist. It tries up to 500 others.
+- The simple waveform keeps its shape if the window changes between landscape and portrait format (from projectM pull
+  request 1106).
+- The warp and composite meshes are only calculated again if the size changes, not for each frame (projectM pull request
+  1104).
+- The playlist library removes presets which can't be loaded from the playlist. It tries up to 500 others, and no longer
+  skips the preset after a removed one (projectM pull request 1115).
+- With a soft cut duration of 0, the timed preset changes go on. Before, there was only one (projectM pull request 1102).
 - GLEW and SOIL2 are not used anymore. `glew32.dll` doesn't need to go with the library.
 - A missing texture is always black. Its color was undefined before.
 - The equation library stays at the state of projectM 4.1.8, which is newer than the one of the development version.
@@ -53,6 +59,8 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 Damaged presets and invalid sound could stop the application:
 
 - One invalid audio sample (NaN or infinity) stopped the reaction to the music for good.
+- Setting an earlier frame time could stop the reaction of `bass_att`, `mid_att` and `treb_att` for good (projectM pull
+  request 1103).
 - Every loaded preset left two buffers and a vertex array on the graphics card.
 - Shaders with a name of more than 255 characters, with a damaged `#define`, or with code nested very deeply crashed.
   Now such a shader is not used.

@@ -42,6 +42,7 @@ add_executable(projectM-unittest
         HLSLArrayInitializerTest.cpp
         HLSLUnusedFunctionTest.cpp
         LoggingTest.cpp
+        LoudnessTest.cpp
         EquationCompileErrorTest.cpp
         MilkdropShaderSamplerTest.cpp
         MilkdropShaderCommentParsingTest.cpp
@@ -51,6 +52,7 @@ add_executable(projectM-unittest
         ShadertoyCodeTest.cpp
         SpectrumTextureTest.cpp
         SystemClockTest.cpp
+        TimeKeeperTest.cpp
         HLSLPreprocessorTest.cpp
         UtilsTest.cpp
         WaveformAlignerTest.cpp

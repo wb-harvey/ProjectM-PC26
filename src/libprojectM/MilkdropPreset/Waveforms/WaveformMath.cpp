@@ -74,10 +74,12 @@ auto WaveformMath::GetUnsmoothedVertices(const PresetState& presetState,
     // Aspect multipliers
     if (presetState.renderContext.viewportSizeX > presetState.renderContext.viewportSizeY)
     {
+        m_aspectX = 1.0f;
         m_aspectY = static_cast<float>(presetState.renderContext.viewportSizeY) / static_cast<float>(presetState.renderContext.viewportSizeX);
     }
     else
     {
+        m_aspectY = 1.0f;
         m_aspectX = static_cast<float>(presetState.renderContext.viewportSizeX) / static_cast<float>(presetState.renderContext.viewportSizeY);
     }
 
