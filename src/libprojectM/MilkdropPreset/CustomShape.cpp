@@ -233,21 +233,20 @@ void CustomShape::Draw(float opacity)
         const auto center = Renderer::Point(static_cast<float>(*m_perFrameContext.x * 2.0 - 1.0),
                                             static_cast<float>(*m_perFrameContext.y * -2.0 + 1.0));
 
-        // x = f*255.0 & 0xFF = (f*255.0) % 256
-        // f' = x/255.0 = f % (256/255)
+        // As in MilkDrop, colors are cut down to 8 bits and wrap around: x = (int)(f * 255.0) & 0xFF
         // 1.0 -> 255 (0xFF)
         // 2.0 -> 254 (0xFE)
         // -1.0 -> 0x01
 
-        const auto centerColor = Renderer::Color::Modulo(Renderer::Color(static_cast<float>(*m_perFrameContext.r),
-                                                                         static_cast<float>(*m_perFrameContext.g),
-                                                                         static_cast<float>(*m_perFrameContext.b),
-                                                                         static_cast<float>(*m_perFrameContext.a * opacity)));
+        const auto centerColor = Renderer::Color(Renderer::Color::ToByteSteps(*m_perFrameContext.r),
+                                                 Renderer::Color::ToByteSteps(*m_perFrameContext.g),
+                                                 Renderer::Color::ToByteSteps(*m_perFrameContext.b),
+                                                 Renderer::Color::ToByteSteps(*m_perFrameContext.a * opacity));
 
-        const auto edgeColor = Renderer::Color::Modulo(Renderer::Color(static_cast<float>(*m_perFrameContext.r2),
-                                                                       static_cast<float>(*m_perFrameContext.g2),
-                                                                       static_cast<float>(*m_perFrameContext.b2),
-                                                                       static_cast<float>(*m_perFrameContext.a2 * opacity)));
+        const auto edgeColor = Renderer::Color(Renderer::Color::ToByteSteps(*m_perFrameContext.r2),
+                                               Renderer::Color::ToByteSteps(*m_perFrameContext.g2),
+                                               Renderer::Color::ToByteSteps(*m_perFrameContext.b2),
+                                               Renderer::Color::ToByteSteps(*m_perFrameContext.a2 * opacity));
 
         // Append this instance as a triangle fan around the center vertex (center + `sides`
         // edge vertices), written as indexed triangles.
@@ -304,10 +303,10 @@ void CustomShape::Draw(float opacity)
 
         if (*m_perFrameContext.border_a > 0.0001f)
         {
-            const auto borderColor = Renderer::Color::Modulo(Renderer::Color(static_cast<float>(*m_perFrameContext.border_r),
-                                                                             static_cast<float>(*m_perFrameContext.border_g),
-                                                                             static_cast<float>(*m_perFrameContext.border_b),
-                                                                             static_cast<float>(*m_perFrameContext.border_a * opacity)));
+            const auto borderColor = Renderer::Color(Renderer::Color::ToByteSteps(*m_perFrameContext.border_r),
+                                                     Renderer::Color::ToByteSteps(*m_perFrameContext.border_g),
+                                                     Renderer::Color::ToByteSteps(*m_perFrameContext.border_b),
+                                                     Renderer::Color::ToByteSteps(*m_perFrameContext.border_a * opacity));
 
             if (!additive)
             {

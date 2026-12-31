@@ -60,10 +60,12 @@ void main(float2 vertex_position : ATTRIBUTE0,
     v = (v - warp_center.y) / stretch.y + warp_center.y;
 
     // Warping
-    u += warp * 0.0035 * sin(warpTime * 0.333 + warpScaleInverse * (pos.x * warpFactors.x - pos.y * warpFactors.w));
-    v += warp * 0.0035 * cos(warpTime * 0.375 - warpScaleInverse * (pos.x * warpFactors.z + pos.y * warpFactors.y));
-    u += warp * 0.0035 * cos(warpTime * 0.753 - warpScaleInverse * (pos.x * warpFactors.y - pos.y * warpFactors.z));
-    v += warp * 0.0035 * sin(warpTime * 0.825 + warpScaleInverse * (pos.x * warpFactors.x + pos.y * warpFactors.w));
+    // The positions point down here, but up in MilkDrop, so y is negated. Otherwise the motion is upside down.
+    float2 warpPos = float2(pos.x, -pos.y);
+    u += warp * 0.0035 * sin(warpTime * 0.333 + warpScaleInverse * (warpPos.x * warpFactors.x - warpPos.y * warpFactors.w));
+    v += warp * 0.0035 * cos(warpTime * 0.375 - warpScaleInverse * (warpPos.x * warpFactors.z + warpPos.y * warpFactors.y));
+    u += warp * 0.0035 * cos(warpTime * 0.753 - warpScaleInverse * (warpPos.x * warpFactors.y - warpPos.y * warpFactors.z));
+    v += warp * 0.0035 * sin(warpTime * 0.825 + warpScaleInverse * (warpPos.x * warpFactors.x + warpPos.y * warpFactors.w));
 
     // Rotation
     float u2 = u - warp_center.x;

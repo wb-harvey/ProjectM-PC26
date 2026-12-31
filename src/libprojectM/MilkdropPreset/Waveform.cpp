@@ -317,7 +317,16 @@ auto Waveform::Color(const PerFrameContext& presetPerFrameContext, float opacity
         }
     }
 
-    return {{waveR, waveG, waveB, opacity}};
+    // MilkDrop doesn't draw a wave with a lower opacity, and passes the color with 8 bits.
+    if (opacity < 0.004f)
+    {
+        opacity = 0.0f;
+    }
+
+    return {{Renderer::Color::ToByteSteps(waveR),
+             Renderer::Color::ToByteSteps(waveG),
+             Renderer::Color::ToByteSteps(waveB),
+             Renderer::Color::ToByteSteps(opacity)}};
 }
 
 } // namespace MilkdropPreset

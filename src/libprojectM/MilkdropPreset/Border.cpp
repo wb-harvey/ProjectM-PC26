@@ -52,12 +52,12 @@ void Border::Draw(const PerFrameContext& presetPerFrameContext)
 
         if (a > 0.001f)
         {
-            // Values outside of 0..1 wrap around in Milkdrop, some presets rely on it.
+            // As in Milkdrop, colors are cut down to 8 bits. Values outside of 0..1 wrap around, some presets rely on it.
             Renderer::Graphics::Get().SetVertexAttributeValue(1,
-                                                              Renderer::Color::Modulo(r),
-                                                              Renderer::Color::Modulo(g),
-                                                              Renderer::Color::Modulo(b),
-                                                              Renderer::Color::Modulo(a));
+                                                              Renderer::Color::ToByteSteps(r),
+                                                              Renderer::Color::ToByteSteps(g),
+                                                              Renderer::Color::ToByteSteps(b),
+                                                              Renderer::Color::ToByteSteps(a));
 
             float innerRadius = (border == 0) ? 1.0f - outerBorderSize : 1.0f - outerBorderSize - innerBorderSize;
             float outerRadius = (border == 0) ? 1.0f : 1.0f - outerBorderSize;

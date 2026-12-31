@@ -149,12 +149,13 @@ auto PerPixelMesh::CalculateTextureCoordinates(const PresetState& presetState,
         u = (u - center.X()) / stretch.X() + center.X();
         v = (v - center.Y()) / stretch.Y() + center.Y();
 
-        // Warping
+        // Warping. The positions point down here, but up in MilkDrop.
+        float const warpY = -position.Y();
         float const warp = transforms.warp * 0.0035f;
-        u += warp * std::sin(warpTime * 0.333f + warpScaleInverse * (position.X() * factors[0] - position.Y() * factors[3]));
-        v += warp * std::cos(warpTime * 0.375f - warpScaleInverse * (position.X() * factors[2] + position.Y() * factors[1]));
-        u += warp * std::cos(warpTime * 0.753f - warpScaleInverse * (position.X() * factors[1] - position.Y() * factors[2]));
-        v += warp * std::sin(warpTime * 0.825f + warpScaleInverse * (position.X() * factors[0] + position.Y() * factors[3]));
+        u += warp * std::sin(warpTime * 0.333f + warpScaleInverse * (position.X() * factors[0] - warpY * factors[3]));
+        v += warp * std::cos(warpTime * 0.375f - warpScaleInverse * (position.X() * factors[2] + warpY * factors[1]));
+        u += warp * std::cos(warpTime * 0.753f - warpScaleInverse * (position.X() * factors[1] - warpY * factors[2]));
+        v += warp * std::sin(warpTime * 0.825f + warpScaleInverse * (position.X() * factors[0] + warpY * factors[3]));
 
         // Rotation
         float const u2 = u - center.X();

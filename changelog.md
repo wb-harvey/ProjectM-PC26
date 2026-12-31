@@ -33,7 +33,11 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 - The points of the circular waveform have the same angles as in MilkDrop. The last one was a step short of the full circle.
 - Custom waves have the same brightness as in MilkDrop. Before, many were too bright: waves of dots had almost twice as
   many dots, lines had an extra point after each segment, and colors were not cut down to whole steps of 1/255.
-- Motion vectors are not upside down anymore.
+- The colors of shapes, borders, motion vectors and the simple waveform are cut down to whole steps of 1/255, as in
+  MilkDrop. Before, shapes with a low opacity became too strong over time.
+- The wobbling motion of the `warp` value is not upside down anymore. This changes most presets a little.
+- Motion vectors are not upside down anymore. Those of a still image are one pixel long, as in MilkDrop. They were longer,
+  which made some presets too bright.
 - Images with transparent parts keep their colors, as in MilkDrop. Before, the colors were multiplied by the transparency.
 - The playlist library removes presets which can't be loaded from the playlist. It tries up to 500 others.
 - GLEW and SOIL2 are not used anymore. `glew32.dll` doesn't need to go with the library.

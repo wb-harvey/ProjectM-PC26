@@ -55,11 +55,8 @@ void MotionVectors::Draw(const PerFrameContext& presetPerFrameContext, std::shar
     divertX = std::min(1.0f, std::max(0.0f, divertX));
     divertY = std::min(1.0f, std::max(0.0f, divertY));
 
-    // Tweaked this a bit to ensure lines are always at least a bit more than 1px long.
-    // Line smoothing makes some of them disappear otherwise.
-    float const inverseWidth = 1.25f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
-    float const inverseHeight = 1.25f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
-    float const minimumLength = sqrtf(inverseWidth * inverseWidth + inverseHeight * inverseHeight);
+    // The lines are at least one pixel long, as in MilkDrop. Longer ones make still images too bright.
+    float const minimumLength = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
 
     m_motionVectorMesh.SetVertexCount(static_cast<std::size_t>(countX + 1) * 2); // countX + 1 lines for each grid row, 2 vertices each.
 
@@ -76,13 +73,13 @@ void MotionVectors::Draw(const PerFrameContext& presetPerFrameContext, std::shar
     motionTexture->Bind(0, m_sampler);
 
     Renderer::Graphics::Get().SetVertexAttributeValue(1,
-                                                      Renderer::Color::Modulo(*presetPerFrameContext.mv_r),
-                                                      Renderer::Color::Modulo(*presetPerFrameContext.mv_g),
-                                                      Renderer::Color::Modulo(*presetPerFrameContext.mv_b),
-                                                      Renderer::Color::Modulo(*presetPerFrameContext.mv_a));
+                                                      Renderer::Color::ToByteSteps(*presetPerFrameContext.mv_r),
+                                                      Renderer::Color::ToByteSteps(*presetPerFrameContext.mv_g),
+                                                      Renderer::Color::ToByteSteps(*presetPerFrameContext.mv_b),
+                                                      Renderer::Color::ToByteSteps(*presetPerFrameContext.mv_a));
 
     Renderer::Graphics::Get().SetLineWidth(1.0f);
-    Renderer::Graphics::Get().SetLineSmoothing(true);
+    Renderer::Graphics::Get().SetLineSmoothing(false);
 
     auto& lineVertices = m_motionVectorMesh.Vertices();
 
