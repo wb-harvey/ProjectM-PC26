@@ -72,6 +72,7 @@ public:
 
     decltype(&D3DCompile) Compile{};
     decltype(&D3DReflect) Reflect{};
+    std::string version; //!< Different for each version of the compiler.
 
 private:
     ShaderCompiler()
@@ -83,6 +84,10 @@ private:
         {
             Compile = reinterpret_cast<decltype(&D3DCompile)>(GetProcAddress(library, "D3DCompile"));
             Reflect = reinterpret_cast<decltype(&D3DReflect)>(GetProcAddress(library, "D3DReflect"));
+
+            auto const* const base = reinterpret_cast<const uint8_t*>(library);
+            auto const* const header = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+            version = std::to_string(header->FileHeader.TimeDateStamp) + "-" + std::to_string(header->OptionalHeader.CheckSum);
         }
     }
 };
@@ -362,10 +367,10 @@ auto IsIntegerType(UniformType type) -> bool
 }
 
 /**
- * @brief Compiles a shader.
+ * @brief Compiles a shader, unless this was already done before.
  * @throws ShaderException Thrown if it contains errors.
  */
-auto CompileShader(const std::string& source, bool isVertexShader) -> ComPtr<ID3DBlob>
+auto CompileShader(const std::string& source, bool isVertexShader) -> CompiledShaders::Code
 {
     auto const& compiler = ShaderCompiler::Get();
     if (!compiler.Available())
@@ -374,15 +379,26 @@ auto CompileShader(const std::string& source, bool isVertexShader) -> ComPtr<ID3
     }
 
     // With strict math, the compiler doesn't assume that there are no infinite or invalid numbers.
+    constexpr UINT flags{D3DCOMPILE_IEEE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3};
+    auto const* const target = isVertexShader ? "vs_5_0" : "ps_5_0";
+
+    auto& compiledShaders = CompiledShaders::Shared();
+    CompiledShaders::Key const key(std::string(target) + " " + std::to_string(flags) + " " + compiler.version, source);
+    if (auto compiledShader = compiledShaders.Get(key))
+    {
+        return compiledShader;
+    }
+
     ComPtr<ID3DBlob> code;
     ComPtr<ID3DBlob> messages;
     auto const result = compiler.Compile(source.data(), source.size(), nullptr, nullptr, nullptr, "main",
-                                         isVertexShader ? "vs_5_0" : "ps_5_0",
-                                         D3DCOMPILE_IEEE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
-                                         &code, &messages);
+                                         target, flags, 0, &code, &messages);
     if (SUCCEEDED(result))
     {
-        return code;
+        auto const* const bytes = static_cast<const uint8_t*>(code->GetBufferPointer());
+        auto compiledShader = std::make_shared<const std::vector<uint8_t>>(bytes, bytes + code->GetBufferSize());
+        compiledShaders.Insert(key, compiledShader);
+        return compiledShader;
     }
 
     std::string compileError = std::string("[Shader] Error compiling ") + (isVertexShader ? "vertex" : "fragment") + " shader: ";
@@ -575,13 +591,13 @@ void D3D11Graphics::FinishFrame()
         auto const vertexShaderCode = CompileShader(outputVertexShader, true);
         auto const pixelShaderCode = CompileShader(outputPixelShader, false);
         auto const srgbShaderCode = CompileShader(std::string("#define CONVERT_FROM_SRGB\n") + outputPixelShader, false);
-        if (!Succeeded(m_device->CreateVertexShader(vertexShaderCode->GetBufferPointer(), vertexShaderCode->GetBufferSize(),
+        if (!Succeeded(m_device->CreateVertexShader(vertexShaderCode->data(), vertexShaderCode->size(),
                                                     nullptr, &m_outputVertexShader),
                        "create the output vertex shader") ||
-            !Succeeded(m_device->CreatePixelShader(srgbShaderCode->GetBufferPointer(), srgbShaderCode->GetBufferSize(),
+            !Succeeded(m_device->CreatePixelShader(srgbShaderCode->data(), srgbShaderCode->size(),
                                                    nullptr, &m_outputPixelShaderSrgb),
                        "create the output pixel shader") ||
-            !Succeeded(m_device->CreatePixelShader(pixelShaderCode->GetBufferPointer(), pixelShaderCode->GetBufferSize(),
+            !Succeeded(m_device->CreatePixelShader(pixelShaderCode->data(), pixelShaderCode->size(),
                                                    nullptr, &m_outputPixelShader),
                        "create the output pixel shader"))
         {
@@ -1201,11 +1217,11 @@ void D3D11Graphics::CompileStage(Program& program, Stage stage, const std::strin
     auto const code = CompileShader(source, stage == VertexStage);
 
     auto const created = stage == VertexStage
-                             ? m_device->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &program.vertexShader)
-                             : m_device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &program.pixelShader);
+                             ? m_device->CreateVertexShader(code->data(), code->size(), nullptr, &program.vertexShader)
+                             : m_device->CreatePixelShader(code->data(), code->size(), nullptr, &program.pixelShader);
     ComPtr<ID3D11ShaderReflection> reflection;
     if (!Succeeded(created, "create a shader") ||
-        !Succeeded(ShaderCompiler::Get().Reflect(code->GetBufferPointer(), code->GetBufferSize(), IID_PPV_ARGS(&reflection)),
+        !Succeeded(ShaderCompiler::Get().Reflect(code->data(), code->size(), IID_PPV_ARGS(&reflection)),
                    "examine a shader"))
     {
         throw ShaderException("[Shader] Could not create the compiled shader.");
@@ -1833,8 +1849,8 @@ auto D3D11Graphics::BindAttributes(Program& program) -> bool
                 elements.push_back({"ATTRIBUTE", index, formats[components[index] - 1], index, 0, D3D11_INPUT_PER_VERTEX_DATA, 0});
             }
             if (!Succeeded(m_device->CreateInputLayout(elements.data(), static_cast<UINT>(elements.size()),
-                                                       program.vertexShaderCode->GetBufferPointer(),
-                                                       program.vertexShaderCode->GetBufferSize(), &layout),
+                                                       program.vertexShaderCode->data(),
+                                                       program.vertexShaderCode->size(), &layout),
                            "create an input layout"))
             {
                 return false;

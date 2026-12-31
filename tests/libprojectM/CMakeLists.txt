@@ -65,7 +65,7 @@ add_executable(projectM-unittest
 
 if(ENABLE_D3D11)
     # Uses the software renderer of Windows, so no graphics card is needed.
-    target_sources(projectM-unittest PRIVATE D3D11GraphicsTest.cpp GraphicsDeviceTest.cpp)
+    target_sources(projectM-unittest PRIVATE CompiledShadersTest.cpp D3D11GraphicsTest.cpp GraphicsDeviceTest.cpp)
     target_link_libraries(projectM-unittest PRIVATE d3d11)
 endif()
 

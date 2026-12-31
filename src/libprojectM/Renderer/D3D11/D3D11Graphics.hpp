@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "Renderer/D3D11/CompiledShaders.hpp"
 #include "Renderer/Graphics.hpp"
 
 #include <d3d11.h>
@@ -212,7 +213,7 @@ private:
     struct Program {
         ComPtr<ID3D11VertexShader> vertexShader;
         ComPtr<ID3D11PixelShader> pixelShader;
-        ComPtr<ID3DBlob> vertexShaderCode; //!< Needed to create the input layouts.
+        CompiledShaders::Code vertexShaderCode; //!< Needed to create the input layouts.
         std::vector<uint32_t> attributes;  //!< The vertex attributes used.
         std::vector<ConstantBuffer> constantBuffers;
         std::unordered_multimap<std::string, Uniform> uniforms;

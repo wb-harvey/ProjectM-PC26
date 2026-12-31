@@ -89,6 +89,7 @@ private:
     HWND m_window{};
     ComPtr<IDXGISwapChain> m_swapChain;
     ComPtr<ID3D11RenderTargetView> m_target;
+    ComPtr<ID3D11Texture2D> m_copy; //!< Used to read the image. Created when first needed.
     int m_width{};
     int m_height{};
     bool m_isLost{false};      //!< true if showing a frame has failed because of the device.

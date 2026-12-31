@@ -98,6 +98,8 @@ add_library(Renderer OBJECT
 if(ENABLE_D3D11)
     target_sources(Renderer
             PRIVATE
+            D3D11/CompiledShaders.cpp
+            D3D11/CompiledShaders.hpp
             D3D11/D3D11Device.cpp
             D3D11/D3D11Device.hpp
             D3D11/D3D11Graphics.cpp

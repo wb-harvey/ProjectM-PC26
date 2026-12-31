@@ -15,6 +15,7 @@
 #include <projectM-4/render_window.h>
 
 #ifdef PROJECTM_ENABLE_D3D11
+#include <Renderer/D3D11/CompiledShaders.hpp>
 #include <Renderer/D3D11/D3D11Device.hpp>
 #ifndef USE_GLES
 #include <Renderer/OpenGL/OpenGLWindow.hpp>
@@ -520,6 +521,42 @@ bool projectm_d3d11_set_device(projectm_handle instance, ID3D11Device* device)
 #else
     static_cast<void>(instance);
     static_cast<void>(device);
+#endif
+    return succeeded;
+}
+
+bool projectm_d3d11_set_shader_cache_directory(const char* directory)
+{
+    bool succeeded{false};
+#ifdef PROJECTM_ENABLE_D3D11
+    KeepExceptions([&]() {
+        std::string const name{directory != nullptr ? directory : ""};
+        std::wstring wideName;
+        if (!name.empty())
+        {
+            // Texts that aren't UTF-8 use the code page of the system.
+            auto const length = static_cast<int>(name.size());
+            UINT codePage{CP_UTF8};
+            DWORD flags{MB_ERR_INVALID_CHARS};
+            auto wideLength = MultiByteToWideChar(codePage, flags, name.data(), length, nullptr, 0);
+            if (wideLength == 0)
+            {
+                codePage = CP_ACP;
+                flags = 0;
+                wideLength = MultiByteToWideChar(codePage, flags, name.data(), length, nullptr, 0);
+            }
+            wideName.resize(static_cast<size_t>(wideLength));
+            MultiByteToWideChar(codePage, flags, name.data(), length, &wideName[0], wideLength);
+        }
+
+        succeeded = libprojectM::Renderer::CompiledShaders::Shared().SetFolder(std::move(wideName));
+        if (!succeeded)
+        {
+            LOG_WARN("Can't save compiled shaders in this folder: " + name);
+        }
+    });
+#else
+    static_cast<void>(directory);
 #endif
     return succeeded;
 }

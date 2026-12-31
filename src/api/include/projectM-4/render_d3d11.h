@@ -90,6 +90,23 @@ PROJECTM_EXPORT bool projectm_d3d11_render_frame(projectm_handle instance, struc
  */
 PROJECTM_EXPORT bool projectm_d3d11_set_device(projectm_handle instance, struct ID3D11Device* device);
 
+/**
+ * @brief Sets a folder in which compiled Direct3D 11 shaders are saved, so presets used before load faster.
+ *
+ * Without calling this function, shaders are only kept in memory while the program is running. The setting is used for
+ * all instances, also those created with projectm_create_for_window(), and has no effect on OpenGL. Call it before
+ * creating the first instance, as this compiles several shaders.
+ *
+ * projectM keeps the size of the folder below 128 MB, and removes the files not used for the longest time. Several
+ * programs can use the same folder at once. It can be deleted at any time while no program is using it.
+ *
+ * @param directory The folder, which is created if needed. It can be in UTF-8 or in the code page of the system.
+ *                  NULL or an empty string stops using a folder. No files are deleted.
+ * @return true if the folder can be used. false if no files can be written to it, or if the library was built without
+ *         support for Direct3D 11.
+ */
+PROJECTM_EXPORT bool projectm_d3d11_set_shader_cache_directory(const char* directory);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

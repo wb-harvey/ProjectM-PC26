@@ -185,6 +185,13 @@ D3D11Window::D3D11Window(HWND window, bool useSoftware)
     description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
     Check(factory->CreateSwapChain(m_device.Get(), &description, &m_swapChain), "create the swap chain for the window");
 
+    // By default, up to three frames wait for the screen, and the picture lags behind the music.
+    ComPtr<IDXGIDevice1> dxgiDevice;
+    if (SUCCEEDED(m_device.As(&dxgiDevice)))
+    {
+        dxgiDevice->SetMaximumFrameLatency(1);
+    }
+
     // Full screen is up to the application.
     factory->MakeWindowAssociation(m_window, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
 }
@@ -217,6 +224,7 @@ auto D3D11Window::BeginFrame(int width, int height) -> bool
     if (!m_target || width != m_width || height != m_height)
     {
         m_target.Reset();
+        m_copy.Reset();
         m_context->OMSetRenderTargets(0, nullptr, nullptr);
 
         ComPtr<ID3D11Texture2D> image;
@@ -268,15 +276,14 @@ auto D3D11Window::ReadFrame(int width, int height, void* pixels) -> bool
     description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     description.MiscFlags = 0;
 
-    ComPtr<ID3D11Texture2D> copy;
-    if (FAILED(m_device->CreateTexture2D(&description, nullptr, &copy)))
+    if (!m_copy && FAILED(m_device->CreateTexture2D(&description, nullptr, &m_copy)))
     {
         return false;
     }
-    m_context->CopyResource(copy.Get(), image.Get());
+    m_context->CopyResource(m_copy.Get(), image.Get());
 
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(m_context->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
+    if (FAILED(m_context->Map(m_copy.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
     {
         return false;
     }
@@ -294,7 +301,7 @@ auto D3D11Window::ReadFrame(int width, int height, void* pixels) -> bool
             target += 4;
         }
     }
-    m_context->Unmap(copy.Get(), 0);
+    m_context->Unmap(m_copy.Get(), 0);
     return true;
 }
 
