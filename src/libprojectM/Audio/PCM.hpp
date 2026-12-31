@@ -81,9 +81,14 @@ private:
     void AddToBuffer(const SampleType* samples, uint32_t channel, size_t sampleCount);
 
     /**
-     * Updates FFT data
+     * Updates the spectrum drawn by waveforms
      */
     void UpdateSpectrum(const WaveformBuffer& waveformData, SpectrumBuffer& spectrumData);
+
+    /**
+     * Calculates the spectrum used for the bass, middles and treble values
+     */
+    void UpdateLevelSpectrum(const WaveformBuffer& alignedWaveform, SpectrumBuffer& spectrumData);
 
     /**
      * Updates the average loudness and the spectrum relative to it
@@ -114,7 +119,7 @@ private:
     SpectrumBuffer m_spectrumL{0.f}; //!< Left-channel spectrum data.
     SpectrumBuffer m_spectrumR{0.f}; //!< Right-channel spectrum data.
 
-    MilkdropFFT m_fft{WaveformSamples, SpectrumSamples, true}; //!< Spectrum analyzer instance.
+    MilkdropFFT m_fft{AudioBufferSamples, SpectrumSamples, true}; //!< Spectrum analyzer instance.
 
     // Spectrum relative to the average loudness
     SpectrumBuffer m_spectrumNormalized{0.f};                              //!< Spectrum of both channels, 0 to 1.

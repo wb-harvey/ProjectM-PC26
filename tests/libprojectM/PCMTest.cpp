@@ -48,6 +48,83 @@ TEST(PCM, RecoversFromInvalidSamples)
     }
 }
 
+TEST(PCM, LevelsUseLeftChannelOnly)
+{
+    for (int const channel : {0, 1})
+    {
+        libprojectM::Audio::PCM pcm;
+        std::vector<float> sound(1470, 0.0f);
+        for (size_t i = 0; i < 735; i++)
+        {
+            sound[i * 2 + channel] = 0.5f * std::sin(static_cast<float>(i) * 0.02f);
+        }
+        pcm.Add(sound.data(), 2, 735);
+        pcm.UpdateFrameAudioData(1.0 / 60.0, 0);
+
+        // The first sound after silence is far above the average. Without any sound, all values are 1.
+        auto const data = pcm.GetFrameAudioData();
+        if (channel == 0)
+        {
+            EXPECT_GT(data.bass, 10.0f);
+        }
+        else
+        {
+            EXPECT_FLOAT_EQ(data.bass, 1.0f);
+            EXPECT_FLOAT_EQ(data.mid, 1.0f);
+            EXPECT_FLOAT_EQ(data.treb, 1.0f);
+        }
+    }
+}
+
+TEST(PCM, LevelsUseAlignedWaveform)
+{
+    // Calculates the values a second time, with a plain Fourier transform of the waveform handed out for drawing.
+    using namespace libprojectM::Audio;
+    constexpr double pi = 3.14159265358979323846;
+    double const rate = std::sqrt(0.9); // 60 frames per second, less than 50 frames drawn.
+
+    PCM pcm;
+    double average[3]{};
+    size_t position{0};
+    for (uint32_t frame = 0; frame < 12; frame++)
+    {
+        std::vector<float> sound(1470);
+        for (size_t i = 0; i < 735; i++, position++)
+        {
+            auto const t = static_cast<double>(position);
+            sound[i * 2] = static_cast<float>(0.4 * std::sin(t * 0.0157) + 0.2 * std::sin(t * 0.0627) + 0.1 * std::sin(t * 0.5015 + std::sin(t * 0.0003)));
+            sound[i * 2 + 1] = static_cast<float>(0.3 * std::sin(t * 0.2));
+        }
+        pcm.Add(sound.data(), 2, 735);
+        pcm.UpdateFrameAudioData(1.0 / 60.0, frame);
+        auto const data = pcm.GetFrameAudioData();
+
+        // Without a shift, the last samples would be the original ones, which can't be seen here.
+        EXPECT_GT(std::abs(data.waveformLeft[0] - 128.0f * sound[(735 - AudioBufferSamples) * 2]), 0.01f) << "not shifted in frame " << frame;
+
+        float const values[3]{data.bass, data.mid, data.treb};
+        for (int band = 0; band < 3; band++)
+        {
+            double sum{0.0};
+            for (int bin = SpectrumSamples * band / 6; bin < SpectrumSamples * (band + 1) / 6; bin++)
+            {
+                double real{0.0};
+                double imaginary{0.0};
+                for (int i = 0; i < WaveformSamples; i++)
+                {
+                    double const window = 0.5 - 0.5 * std::cos(2.0 * pi * i / AudioBufferSamples);
+                    double const angle = 2.0 * pi * bin * i / (SpectrumSamples * 2);
+                    real += data.waveformLeft[i] * window * std::cos(angle);
+                    imaginary -= data.waveformLeft[i] * window * std::sin(angle);
+                }
+                sum += -0.02 * std::log(static_cast<double>(SpectrumSamples - bin) / SpectrumSamples) * std::hypot(real, imaginary);
+            }
+            average[band] = average[band] * rate + sum * (1.0 - rate);
+            EXPECT_NEAR(values[band], sum / average[band], 0.01 * sum / average[band]) << "band " << band << ", frame " << frame;
+        }
+    }
+}
+
 TEST(PCM, NoSamples)
 {
     libprojectM::Audio::PCM pcm;

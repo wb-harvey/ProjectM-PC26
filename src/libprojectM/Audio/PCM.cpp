@@ -85,21 +85,17 @@ void PCM::UpdateFrameAudioData(double secondsSinceLastFrame, uint32_t frame)
     UpdateSpectrum(m_waveformL, m_spectrumL);
     UpdateSpectrum(m_waveformR, m_spectrumR);
 
-    // Beat detection should reflect both channels; average L+R into a mono spectrum.
-    SpectrumBuffer monoSpectrum{};
-    for (size_t sample = 0; sample < SpectrumSamples; sample++)
-    {
-        monoSpectrum[sample] = 0.5f * (m_spectrumL[sample] + m_spectrumR[sample]);
-    }
-
     // 3. Align waveforms
     m_alignL.Align(m_waveformL);
     m_alignR.Align(m_waveformR);
 
-    // 4. Update beat detection values
-    m_bass.Update(monoSpectrum, secondsSinceLastFrame, frame);
-    m_middles.Update(monoSpectrum, secondsSinceLastFrame, frame);
-    m_treble.Update(monoSpectrum, secondsSinceLastFrame, frame);
+    // 4. Update beat detection values. As in MilkDrop, they come from the aligned waveform of the left channel. Many
+    // presets add these values up over time, so small differences would change the whole picture.
+    SpectrumBuffer levelSpectrum{};
+    UpdateLevelSpectrum(m_waveformL, levelSpectrum);
+    m_bass.Update(levelSpectrum, secondsSinceLastFrame, frame);
+    m_middles.Update(levelSpectrum, secondsSinceLastFrame, frame);
+    m_treble.Update(levelSpectrum, secondsSinceLastFrame, frame);
 
     UpdateNormalizedSpectrum(secondsSinceLastFrame);
     m_beatDetector.Update(m_historyL, m_historyR, m_historyStart, secondsSinceLastFrame, m_averageLoudness);
@@ -147,6 +143,17 @@ void PCM::UpdateSpectrum(const WaveformBuffer& waveformData, SpectrumBuffer& spe
         waveformSamples[i] = 0.5f * (waveformData[i] + waveformData[oldI]);
         oldI = i;
     }
+
+    m_fft.TimeToFrequencyDomain(waveformSamples, spectrumValues);
+
+    std::copy(spectrumValues.begin(), spectrumValues.end(), spectrumData.begin());
+}
+
+void PCM::UpdateLevelSpectrum(const WaveformBuffer& alignedWaveform, SpectrumBuffer& spectrumData)
+{
+    // The samples are not damped here, and the unused ones after the aligned part (zeros) are included.
+    std::vector<float> const waveformSamples(alignedWaveform.begin(), alignedWaveform.end());
+    std::vector<float> spectrumValues;
 
     m_fft.TimeToFrequencyDomain(waveformSamples, spectrumValues);
 

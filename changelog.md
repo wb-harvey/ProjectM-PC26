@@ -19,7 +19,10 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
   sprites, touch waveforms, an own clock, a clean start of each preset, messages through a log callback, and loading
   textures and playlist items through the application. No function was removed.
 - Shaders used by all presets are compiled once and shared.
-- `bass`, `mid` and `treb` are calculated from both channels. Before, only the left one was used, as in MilkDrop.
+- `bass`, `mid` and `treb` are calculated as in MilkDrop: from the left channel, after its waveform was lined up with the
+  previous frame, and from all 576 samples instead of 480. The original projectM uses both channels. Presets which add
+  these values up over time looked very different. Sound in the right channel only doesn't change them anymore.
+- The spectrum drawn by waveforms uses all 576 samples, as in MilkDrop.
 - Images with transparent parts keep their colors, as in MilkDrop. Before, the colors were multiplied by the transparency.
 - The playlist library removes presets which can't be loaded from the playlist. It tries up to 500 others.
 - GLEW and SOIL2 are not used anymore. `glew32.dll` doesn't need to go with the library.
