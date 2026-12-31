@@ -185,6 +185,14 @@ public:
     virtual void CheckRequirements() = 0;
 
     /**
+     * @brief Returns true if the graphics device stopped working, and everything created with it is useless.
+     */
+    virtual auto IsLost() -> bool
+    {
+        return false;
+    }
+
+    /**
      * @brief Returns the largest width and height a texture can have.
      */
     virtual auto MaximumTextureSize() -> int = 0;

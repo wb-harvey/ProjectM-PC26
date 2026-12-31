@@ -10,7 +10,16 @@
 #include <Renderer/Platform/GLResolver.hpp>
 
 #include <projectM-4/parameters.h>
+#include <projectM-4/render_d3d11.h>
 #include <projectM-4/render_opengl.h>
+#include <projectM-4/render_window.h>
+
+#ifdef PROJECTM_ENABLE_D3D11
+#include <Renderer/D3D11/D3D11Device.hpp>
+#ifndef USE_GLES
+#include <Renderer/OpenGL/OpenGLWindow.hpp>
+#endif
+#endif
 
 #include <exception>
 
@@ -37,7 +46,85 @@ void projectMWrapper::PresetSwitchFailedEvent(const std::string& presetFilename,
     }
 }
 
+auto projectMWrapper::CreateForWindow(std::unique_ptr<Renderer::RendererSelector> selector) -> std::unique_ptr<projectMWrapper>
+{
+    std::unique_ptr<projectMWrapper> instance;
+    auto device = selector->Select([&instance](Renderer::GraphicsDevice& newDevice) {
+        Renderer::GraphicsDevice::Scope const scope(&newDevice);
+        instance = std::make_unique<projectMWrapper>();
+    });
+
+    if (instance)
+    {
+        instance->m_output = Output::Window;
+        instance->m_device = std::move(device);
+        instance->m_rendererSelector = std::move(selector);
+    }
+    return instance;
+}
+
+void projectMWrapper::ReleaseDevice()
+{
+    if (!m_device)
+    {
+        return;
+    }
+
+    {
+        Renderer::GraphicsDevice::Scope const scope(m_device.get());
+        ReleaseGraphics();
+    }
+    m_device.reset();
+}
+
+auto projectMWrapper::RenderWindowFrame() -> bool
+{
+    if (m_device && m_device->IsLost())
+    {
+        ReleaseDevice();
+    }
+
+    if (!m_device)
+    {
+        m_device = m_rendererSelector->Select([this](Renderer::GraphicsDevice& newDevice) {
+            Renderer::GraphicsDevice::Scope const scope(&newDevice);
+            try
+            {
+                RestoreGraphics();
+            }
+            catch (...)
+            {
+                ReleaseGraphics();
+                throw;
+            }
+        });
+        if (!m_device)
+        {
+            return false;
+        }
+    }
+
+    Renderer::GraphicsDevice::Scope const scope(m_device.get());
+
+    auto const size = m_device->WindowSize();
+    if (size.first <= 0 || size.second <= 0)
+    {
+        return false;
+    }
+    SetWindowSize(static_cast<uint32_t>(size.first), static_cast<uint32_t>(size.second));
+
+    if (!m_device->BeginFrame(size.first, size.second))
+    {
+        return false;
+    }
+    RenderFrame();
+    m_device->FinishFrame();
+    return !m_device->IsLost();
+}
+
 } // namespace libprojectM
+
+using libprojectM::Logging; // For the LOG_* macros
 
 libprojectM::projectMWrapper* handle_to_instance(projectm_handle instance)
 {
@@ -57,6 +144,20 @@ static void KeepExceptions(Function&& function) noexcept
     catch (...)
     {
     }
+}
+
+/**
+ * @brief Returns whether the projectm_opengl_* functions can be used, and logs an error if not.
+ */
+static auto UsesOpenGLFunctions(const libprojectM::projectMWrapper& instance) -> bool
+{
+    if (instance.m_output == libprojectM::projectMWrapper::Output::OpenGL)
+    {
+        return true;
+    }
+
+    LOG_ERROR("The projectm_opengl_* functions can only be used with instances created with projectm_create() or projectm_create_with_opengl_load_proc().");
+    return false;
 }
 
 PROJECTM_EXPORT char* projectm_alloc_string(unsigned int length)
@@ -93,8 +194,6 @@ projectm_handle projectm_create()
 
 projectm_handle projectm_create_with_opengl_load_proc(void* (*load_proc)(const char*, void*), void* user_data)
 {
-    using libprojectM::Logging;
-
     try
     {
         // Init resolver to discover gl function pointers (guarded internally, valid to call multiple times)
@@ -111,6 +210,7 @@ projectm_handle projectm_create_with_opengl_load_proc(void* (*load_proc)(const c
         }
 
         // create projectM
+        libprojectM::Renderer::GraphicsDevice::Scope const scope(nullptr);
         auto* projectMInstance = new libprojectM::projectMWrapper();
         return reinterpret_cast<projectm_handle>(projectMInstance);
     }
@@ -130,13 +230,30 @@ projectm_handle projectm_create_with_opengl_load_proc(void* (*load_proc)(const c
 void projectm_destroy(projectm_handle instance)
 {
     auto projectMInstance = handle_to_instance(instance);
-    delete projectMInstance;
+    if (projectMInstance == nullptr)
+    {
+        return;
+    }
+
+    if (projectMInstance->m_output == libprojectM::projectMWrapper::Output::OpenGL)
+    {
+        libprojectM::Renderer::GraphicsDevice::Scope const scope(nullptr);
+        delete projectMInstance;
+    }
+    else
+    {
+        KeepExceptions([&]() {
+            projectMInstance->ReleaseDevice();
+        });
+        delete projectMInstance;
+    }
 }
 
 void projectm_load_preset_file(projectm_handle instance, const char* filename,
                                bool smooth_transition)
 {
     auto projectMInstance = handle_to_instance(instance);
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
     KeepExceptions([&]() {
         projectMInstance->LoadPresetFile(filename != nullptr ? filename : "", smooth_transition);
     });
@@ -146,6 +263,7 @@ void projectm_load_preset_data(projectm_handle instance, const char* data,
                                bool smooth_transition)
 {
     auto projectMInstance = handle_to_instance(instance);
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
     KeepExceptions([&]() {
         std::stringstream presetDataStream(data != nullptr ? data : "");
         projectMInstance->LoadPresetData(presetDataStream, smooth_transition);
@@ -192,6 +310,12 @@ void projectm_set_texture_load_event_callback(projectm_handle instance,
                     data.height = cData.height;
                     data.channels = cData.channels;
                     data.textureId = cData.texture_id;
+
+                    if (data.textureId != 0 && projectMInstance->m_output != libprojectM::projectMWrapper::Output::OpenGL)
+                    {
+                        LOG_ERROR("The texture load callback returned a texture ID, which only works with the application's OpenGL context.");
+                        data.textureId = 0;
+                    }
                 }
             });
     }
@@ -206,6 +330,7 @@ void projectm_set_texture_search_paths(projectm_handle instance,
                                        size_t count)
 {
     auto projectMInstance = handle_to_instance(instance);
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
 
     KeepExceptions([&]() {
         std::vector<std::string> texturePaths;
@@ -225,6 +350,7 @@ void projectm_set_texture_search_paths(projectm_handle instance,
 void projectm_reset_textures(projectm_handle instance)
 {
     auto projectMInstance = handle_to_instance(instance);
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
     KeepExceptions([&]() {
         projectMInstance->ResetTextures();
     });
@@ -265,6 +391,12 @@ char* projectm_get_vcs_version_string()
 void projectm_opengl_render_frame(projectm_handle instance)
 {
     auto projectMInstance = handle_to_instance(instance);
+    if (!UsesOpenGLFunctions(*projectMInstance))
+    {
+        return;
+    }
+
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
     KeepExceptions([&]() {
         projectMInstance->RenderFrame();
     });
@@ -273,6 +405,12 @@ void projectm_opengl_render_frame(projectm_handle instance)
 void projectm_opengl_render_frame_fbo(projectm_handle instance, uint32_t framebuffer_object_id)
 {
     auto projectMInstance = handle_to_instance(instance);
+    if (!UsesOpenGLFunctions(*projectMInstance))
+    {
+        return;
+    }
+
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
     KeepExceptions([&]() {
         projectMInstance->RenderFrame(framebuffer_object_id);
     });
@@ -281,7 +419,232 @@ void projectm_opengl_render_frame_fbo(projectm_handle instance, uint32_t framebu
 void projectm_opengl_burn_texture(projectm_handle instance, uint32_t texture, int left, int top, int width, int height)
 {
     auto projectMInstance = handle_to_instance(instance);
+    if (!UsesOpenGLFunctions(*projectMInstance))
+    {
+        return;
+    }
+
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
     projectMInstance->BurnInTexture(texture, left, top, width, height);
+}
+
+projectm_handle projectm_create_with_d3d11_device(ID3D11Device* device)
+{
+#ifdef PROJECTM_ENABLE_D3D11
+    try
+    {
+        auto d3d11Device = std::make_unique<libprojectM::Renderer::D3D11Device>(device);
+        std::unique_ptr<libprojectM::projectMWrapper> projectMInstance;
+        {
+            libprojectM::Renderer::GraphicsDevice::Scope const scope(d3d11Device.get());
+            projectMInstance = std::make_unique<libprojectM::projectMWrapper>();
+        }
+        projectMInstance->m_output = libprojectM::projectMWrapper::Output::D3D11Device;
+        projectMInstance->m_device = std::move(d3d11Device);
+        return reinterpret_cast<projectm_handle>(projectMInstance.release());
+    }
+    catch (const std::exception& e)
+    {
+        LOG_ERROR(std::string("projectm_create_with_d3d11_device: ") + e.what());
+    }
+    catch (...)
+    {
+        LOG_ERROR("projectm_create_with_d3d11_device caught unknown exception");
+    }
+#else
+    static_cast<void>(device);
+    LOG_ERROR("This library was built without support for Direct3D 11.");
+#endif
+    return nullptr;
+}
+
+bool projectm_d3d11_render_frame(projectm_handle instance, ID3D11RenderTargetView* target)
+{
+    bool succeeded{false};
+#ifdef PROJECTM_ENABLE_D3D11
+    auto projectMInstance = handle_to_instance(instance);
+    if (projectMInstance->m_output != libprojectM::projectMWrapper::Output::D3D11Device || !projectMInstance->m_device)
+    {
+        LOG_ERROR("projectm_d3d11_render_frame: The instance has no Direct3D 11 device of the application.");
+        return false;
+    }
+
+    KeepExceptions([&]() {
+        auto& device = static_cast<libprojectM::Renderer::D3D11Device&>(*projectMInstance->m_device);
+        if (device.IsLost())
+        {
+            return;
+        }
+
+        libprojectM::Renderer::GraphicsDevice::Scope const scope(&device);
+        if (device.BeginFrame(target))
+        {
+            projectMInstance->RenderFrame();
+            device.FinishFrame();
+            succeeded = !device.IsLost();
+        }
+    });
+#else
+    static_cast<void>(instance);
+    static_cast<void>(target);
+#endif
+    return succeeded;
+}
+
+bool projectm_d3d11_set_device(projectm_handle instance, ID3D11Device* device)
+{
+    bool succeeded{false};
+#ifdef PROJECTM_ENABLE_D3D11
+    auto projectMInstance = handle_to_instance(instance);
+    if (projectMInstance->m_output != libprojectM::projectMWrapper::Output::D3D11Device)
+    {
+        LOG_ERROR("projectm_d3d11_set_device: The instance wasn't created with projectm_create_with_d3d11_device().");
+        return false;
+    }
+
+    KeepExceptions([&]() {
+        projectMInstance->ReleaseDevice();
+        try
+        {
+            projectMInstance->m_device = std::make_unique<libprojectM::Renderer::D3D11Device>(device);
+            libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
+            projectMInstance->RestoreGraphics();
+            succeeded = true;
+        }
+        catch (const std::exception& e)
+        {
+            LOG_ERROR(std::string("projectm_d3d11_set_device: ") + e.what());
+            projectMInstance->ReleaseDevice();
+        }
+    });
+#else
+    static_cast<void>(instance);
+    static_cast<void>(device);
+#endif
+    return succeeded;
+}
+
+projectm_handle projectm_create_for_window(void* window, projectm_renderer renderer)
+{
+#ifdef PROJECTM_ENABLE_D3D11
+    using libprojectM::Renderer::RendererType;
+
+    auto* const windowHandle = static_cast<HWND>(window);
+    if (IsWindow(windowHandle) == FALSE)
+    {
+        LOG_ERROR("projectm_create_for_window: The window doesn't exist.");
+        return nullptr;
+    }
+
+    RendererType type{RendererType::Automatic};
+    switch (renderer)
+    {
+        case PROJECTM_RENDERER_D3D11:
+            type = RendererType::D3D11;
+            break;
+        case PROJECTM_RENDERER_OPENGL:
+            type = RendererType::OpenGL;
+            break;
+        case PROJECTM_RENDERER_D3D11_SOFTWARE:
+            type = RendererType::D3D11Software;
+            break;
+        default:
+            break;
+    }
+
+    projectm_handle instance{};
+    KeepExceptions([&]() {
+        auto const createDevice = [windowHandle](RendererType wantedType) -> std::unique_ptr<libprojectM::Renderer::GraphicsDevice> {
+            if (wantedType == RendererType::OpenGL)
+            {
+#ifdef USE_GLES
+                return nullptr;
+#else
+                return std::make_unique<libprojectM::Renderer::OpenGLWindow>(windowHandle);
+#endif
+            }
+            return std::make_unique<libprojectM::Renderer::D3D11Window>(windowHandle, wantedType == RendererType::D3D11Software);
+        };
+        instance = reinterpret_cast<projectm_handle>(
+            libprojectM::projectMWrapper::CreateForWindow(std::make_unique<libprojectM::Renderer::RendererSelector>(createDevice, type)).release());
+    });
+    return instance;
+#else
+    static_cast<void>(window);
+    static_cast<void>(renderer);
+    LOG_ERROR("This library was built without support for Direct3D 11.");
+    return nullptr;
+#endif
+}
+
+bool projectm_window_render_frame(projectm_handle instance)
+{
+    auto projectMInstance = handle_to_instance(instance);
+    bool succeeded{false};
+    if (projectMInstance->m_output == libprojectM::projectMWrapper::Output::Window)
+    {
+        KeepExceptions([&]() {
+            succeeded = projectMInstance->RenderWindowFrame();
+        });
+    }
+    return succeeded;
+}
+
+bool projectm_window_read_frame(projectm_handle instance, void* pixels, size_t width, size_t height)
+{
+    auto projectMInstance = handle_to_instance(instance);
+    bool succeeded{false};
+    if (projectMInstance->m_output == libprojectM::projectMWrapper::Output::Window && projectMInstance->m_device && pixels != nullptr)
+    {
+        KeepExceptions([&]() {
+            libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
+            succeeded = projectMInstance->m_device->ReadFrame(static_cast<int>(width), static_cast<int>(height), pixels);
+        });
+    }
+    return succeeded;
+}
+
+bool projectm_window_present(projectm_handle instance, bool wait_for_screen)
+{
+    auto projectMInstance = handle_to_instance(instance);
+    bool succeeded{false};
+    if (projectMInstance->m_output == libprojectM::projectMWrapper::Output::Window && projectMInstance->m_device)
+    {
+        KeepExceptions([&]() {
+            libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
+            succeeded = projectMInstance->m_device->Present(wait_for_screen);
+        });
+    }
+    return succeeded;
+}
+
+projectm_renderer projectm_get_renderer(projectm_handle instance)
+{
+    using libprojectM::Renderer::RendererType;
+
+    auto projectMInstance = handle_to_instance(instance);
+    switch (projectMInstance->m_output)
+    {
+        case libprojectM::projectMWrapper::Output::OpenGL:
+        default:
+            return PROJECTM_RENDERER_OPENGL;
+        case libprojectM::projectMWrapper::Output::D3D11Device:
+            return PROJECTM_RENDERER_D3D11;
+        case libprojectM::projectMWrapper::Output::Window:
+            break;
+    }
+
+    switch (projectMInstance->m_device ? projectMInstance->m_rendererSelector->Current() : RendererType::Automatic)
+    {
+        case RendererType::D3D11:
+            return PROJECTM_RENDERER_D3D11;
+        case RendererType::OpenGL:
+            return PROJECTM_RENDERER_OPENGL;
+        case RendererType::D3D11Software:
+            return PROJECTM_RENDERER_D3D11_SOFTWARE;
+        default:
+            return PROJECTM_RENDERER_AUTOMATIC;
+    }
 }
 
 void projectm_set_frame_time(projectm_handle instance, double seconds_since_first_frame)
@@ -540,6 +903,7 @@ auto projectm_write_debug_image_on_next_frame(projectm_handle, const char*) -> v
 uint32_t projectm_sprite_create(projectm_handle instance, const char* type, const char* code)
 {
     auto* projectMInstance = handle_to_instance(instance);
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
 
     return projectMInstance->AddUserSprite(type, code);
 }
@@ -547,6 +911,7 @@ uint32_t projectm_sprite_create(projectm_handle instance, const char* type, cons
 void projectm_sprite_destroy(projectm_handle instance, uint32_t sprite_id)
 {
     auto* projectMInstance = handle_to_instance(instance);
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
 
     projectMInstance->DestroyUserSprite(sprite_id);
 }
@@ -554,6 +919,7 @@ void projectm_sprite_destroy(projectm_handle instance, uint32_t sprite_id)
 void projectm_sprite_destroy_all(projectm_handle instance)
 {
     auto* projectMInstance = handle_to_instance(instance);
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
 
     projectMInstance->DestroyAllUserSprites();
 }
@@ -580,6 +946,7 @@ void projectm_sprite_get_sprite_ids(projectm_handle instance, uint32_t* sprite_i
 void projectm_sprite_set_max_sprites(projectm_handle instance, uint32_t max_sprites)
 {
     auto* projectMInstance = handle_to_instance(instance);
+    libprojectM::Renderer::GraphicsDevice::Scope const scope(projectMInstance->m_device.get());
 
     projectMInstance->SetUserSpriteLimit(max_sprites);
 }

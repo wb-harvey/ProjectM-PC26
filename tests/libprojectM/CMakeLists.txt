@@ -10,7 +10,9 @@ set(INCLUDE_FILES
         ${CMAKE_SOURCE_DIR}/src/api/include/projectM-4/debug.h
         ${CMAKE_SOURCE_DIR}/src/api/include/projectM-4/memory.h
         ${CMAKE_SOURCE_DIR}/src/api/include/projectM-4/parameters.h
+        ${CMAKE_SOURCE_DIR}/src/api/include/projectM-4/render_d3d11.h
         ${CMAKE_SOURCE_DIR}/src/api/include/projectM-4/render_opengl.h
+        ${CMAKE_SOURCE_DIR}/src/api/include/projectM-4/render_window.h
         ${CMAKE_SOURCE_DIR}/src/api/include/projectM-4/touch.h
         ${CMAKE_SOURCE_DIR}/src/api/include/projectM-4/user_sprites.h
 
@@ -63,7 +65,7 @@ add_executable(projectM-unittest
 
 if(ENABLE_D3D11)
     # Uses the software renderer of Windows, so no graphics card is needed.
-    target_sources(projectM-unittest PRIVATE D3D11GraphicsTest.cpp)
+    target_sources(projectM-unittest PRIVATE D3D11GraphicsTest.cpp GraphicsDeviceTest.cpp)
     target_link_libraries(projectM-unittest PRIVATE d3d11)
 endif()
 

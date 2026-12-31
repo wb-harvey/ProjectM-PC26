@@ -43,8 +43,14 @@ public:
     /**
      * @brief Selects the image FinishFrame() draws to. The contents of framebuffer 0 are lost if its size changes.
      * @param target The application's render target, a flat texture. nullptr to release the current one.
+     * @return false if it can't be used.
      */
-    void SetOutput(ID3D11RenderTargetView* target);
+    auto SetOutput(ID3D11RenderTargetView* target) -> bool;
+
+    /**
+     * @brief Releases the application's render target, but keeps the contents of framebuffer 0.
+     */
+    void ReleaseOutputTarget();
 
     /**
      * @brief Draws the contents of framebuffer 0 to the application's render target.
@@ -53,6 +59,7 @@ public:
 
     auto Language() const -> ShaderLanguage override;
     void CheckRequirements() override;
+    auto IsLost() -> bool override;
     auto MaximumTextureSize() -> int override;
     auto CanRenderToHalfFloat() -> bool override;
 
@@ -310,6 +317,8 @@ private:
     Texture m_output;                              //!< The contents of framebuffer 0.
     ComPtr<ID3D11VertexShader> m_outputVertexShader;
     ComPtr<ID3D11PixelShader> m_outputPixelShader;
+    ComPtr<ID3D11PixelShader> m_outputPixelShaderSrgb; //!< Used if Direct3D converts the colors to sRGB.
+    bool m_outputIsSrgb{false};                        //!< true if the application's image has an sRGB format.
 
     // Direct3D objects for the settings
     std::array<ID3D11RenderTargetView*, MaxColorBuffers> m_boundTargets{}; //!< The images currently drawn to.

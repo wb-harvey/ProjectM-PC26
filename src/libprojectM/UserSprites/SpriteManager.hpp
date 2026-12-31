@@ -6,8 +6,9 @@
 
 #include <cstdint>
 #include <list>
+#include <map>
 #include <set>
-#include <utility>
+#include <string>
 #include <vector>
 
 namespace libprojectM {
@@ -98,8 +99,25 @@ public:
      */
     void SetSpriteVariableValue(SpriteIdentifier spriteIdentifier, const std::string& variableName, double value);
 
+    /**
+     * @brief Frees everything that belongs to the graphics device, but remembers the sprites.
+     */
+    void ReleaseGraphics();
+
+    /**
+     * @brief Creates the remembered sprites again with the current graphics device. They start from the beginning.
+     */
+    void RestoreGraphics(const Renderer::RenderContext& renderContext);
+
 private:
-    using SpriteIdPair = std::pair<SpriteIdentifier, Sprite::Ptr>;
+    /// A sprite, and what is needed to create it again.
+    struct ActiveSprite {
+        SpriteIdentifier identifier{};
+        Sprite::Ptr sprite;                     //!< The sprite, or nullptr after ReleaseGraphics().
+        std::string type;                       //!< The type name.
+        std::string data;                       //!< The sprite code/data.
+        std::map<std::string, double> variables; //!< The variables set by the application.
+    };
 
     /**
      * Returns the lowest free ID, starting at 1.
@@ -109,7 +127,7 @@ private:
 
     uint32_t m_spriteSlots{16};                     //!< Max number of active sprites.
     std::set<SpriteIdentifier> m_spriteIdentifiers; //!< Set to keep track of ordered sprite IDs.
-    std::list<SpriteIdPair> m_sprites;              //!< Active sprites with their identifier.
+    std::list<ActiveSprite> m_sprites;              //!< Active sprites with their identifier.
 };
 
 } // namespace UserSprites

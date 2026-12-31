@@ -40,6 +40,8 @@ add_library(Renderer OBJECT
         Framebuffer.hpp
         Graphics.cpp
         Graphics.hpp
+        GraphicsDevice.cpp
+        GraphicsDevice.hpp
         IdleTextures.hpp
         Mesh.cpp
         Mesh.hpp
@@ -60,6 +62,8 @@ add_library(Renderer OBJECT
         PresetTransition.cpp
         PresetTransition.hpp
         RenderContext.hpp
+        RendererSelector.cpp
+        RendererSelector.hpp
         Sampler.cpp
         Sampler.hpp
         Shader.cpp
@@ -94,9 +98,20 @@ add_library(Renderer OBJECT
 if(ENABLE_D3D11)
     target_sources(Renderer
             PRIVATE
+            D3D11/D3D11Device.cpp
+            D3D11/D3D11Device.hpp
             D3D11/D3D11Graphics.cpp
             D3D11/D3D11Graphics.hpp
             )
+
+    # The OpenGL fallback for windows. OpenGL ES contexts would need another library.
+    if(NOT ENABLE_GLES)
+        target_sources(Renderer
+                PRIVATE
+                OpenGL/OpenGLWindow.cpp
+                OpenGL/OpenGLWindow.hpp
+                )
+    endif()
 endif()
 
 target_include_directories(Renderer

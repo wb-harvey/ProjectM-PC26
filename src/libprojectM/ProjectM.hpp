@@ -31,6 +31,7 @@
 #include <istream>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace libprojectM {
@@ -326,8 +327,42 @@ public:
      */
     void BurnInTexture(uint32_t openGlTextureId, int left, int top, int width, int height);
 
+    /**
+     * @brief Frees everything that belongs to the graphics device, but keeps all settings and the audio data.
+     *
+     * Nothing is drawn until RestoreGraphics() is called. The preset can still be changed.
+     */
+    void ReleaseGraphics();
+
+    /**
+     * @brief Creates everything again with the current graphics device after calling ReleaseGraphics().
+     *
+     * The last preset is loaded again, and starts from the beginning.
+     * @throws std::exception Thrown if the device can't be used. Call ReleaseGraphics() before trying another one.
+     */
+    void RestoreGraphics();
+
 private:
+    /// Where a preset was loaded from.
+    struct PresetSource {
+        bool isFile{false}; //!< true if it was loaded from a file.
+        std::string value;  //!< The filename or the preset data.
+
+        PresetSource(bool file, std::string content)
+            : isFile(file)
+            , value(std::move(content))
+        {
+        }
+    };
+
     void Initialize();
+
+    /**
+     * @brief Creates everything that belongs to the graphics device, except for the presets.
+     */
+    void CreateGraphics();
+
+    void LoadPreset(PresetSource source, bool smoothTransition);
 
     void RenderPresets(uint32_t targetFramebufferObject);
 
@@ -376,6 +411,8 @@ private:
     float m_mouseY{-1.0f};       //!< Vertical mouse position from the bottom, -1 if outside.
     bool m_mouseDown{false};     //!< true while the left mouse button is down.
     bool m_mouseReleased{false}; //!< true from releasing the left mouse button until the next frame is drawn.
+
+    PresetSource m_presetSource{false, ""}; //!< The last preset loaded successfully, to load it again after changing the graphics device.
 
     std::unique_ptr<Preset> m_activePreset;                                       //!< Currently loaded preset.
     std::unique_ptr<Preset> m_transitioningPreset;                                //!< Destination preset when smooth preset switching.

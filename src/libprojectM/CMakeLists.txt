@@ -35,6 +35,13 @@ add_library(projectM_main OBJECT
         Utils.hpp
         )
 
+if(ENABLE_D3D11)
+    target_compile_definitions(projectM_main
+            PRIVATE
+            PROJECTM_ENABLE_D3D11
+            )
+endif()
+
 target_link_libraries(projectM_main
         PUBLIC
         Audio

@@ -38,6 +38,9 @@
 
 #include <UserSprites/SpriteManager.hpp>
 
+#include <sstream>
+#include <stdexcept>
+
 namespace libprojectM {
 
 ProjectM::ProjectM()
@@ -61,44 +64,68 @@ void ProjectM::PresetSwitchFailedEvent(const std::string&, const std::string&) c
 
 void ProjectM::LoadPresetFile(const std::string& presetFilename, bool smoothTransition)
 {
-    try
-    {
-        m_textureManager->PurgeTextures();
-        StartPresetTransition(m_presetFactoryManager->CreatePresetFromFile(presetFilename), !smoothTransition);
-    }
-    catch (const std::exception& ex)
-    {
-        LOG_ERROR(ex.what());
-        PresetSwitchFailedEvent(presetFilename, ex.what());
-    }
+    LoadPreset({true, presetFilename}, smoothTransition);
 }
 
 void ProjectM::LoadPresetData(std::istream& presetData, bool smoothTransition)
 {
+    std::ostringstream data;
+    if (presetData.peek() != std::istream::traits_type::eof())
+    {
+        data << presetData.rdbuf();
+    }
+    LoadPreset({false, data.str()}, smoothTransition);
+}
+
+void ProjectM::LoadPreset(PresetSource source, bool smoothTransition)
+{
+    if (!m_textureManager)
+    {
+        // There is no graphics device right now.
+        m_presetSource = std::move(source);
+        return;
+    }
+
     try
     {
         m_textureManager->PurgeTextures();
-        StartPresetTransition(m_presetFactoryManager->CreatePresetFromStream(".milk", presetData), !smoothTransition);
+        if (source.isFile)
+        {
+            StartPresetTransition(m_presetFactoryManager->CreatePresetFromFile(source.value), !smoothTransition);
+        }
+        else
+        {
+            std::istringstream data(source.value);
+            StartPresetTransition(m_presetFactoryManager->CreatePresetFromStream(".milk", data), !smoothTransition);
+        }
+        m_presetSource = std::move(source);
     }
     catch (const std::exception& ex)
     {
         LOG_ERROR(ex.what());
-        PresetSwitchFailedEvent("", ex.what());
+        if (Renderer::Graphics::Get().IsLost())
+        {
+            // Not the preset's fault, so it's loaded again with the next device.
+            m_presetSource = std::move(source);
+            return;
+        }
+        PresetSwitchFailedEvent(source.isFile ? source.value : "", ex.what());
     }
 }
 
 void ProjectM::SetTexturePaths(std::vector<std::string> texturePaths)
 {
     m_textureSearchPaths = std::move(texturePaths);
-    m_textureManager = std::make_unique<Renderer::TextureManager>(m_textureSearchPaths);
-    if (m_textureLoadCallback)
-    {
-        m_textureManager->SetTextureLoadCallback(m_textureLoadCallback);
-    }
+    ResetTextures();
 }
 
 void ProjectM::ResetTextures()
 {
+    if (!m_textureManager)
+    {
+        return;
+    }
+
     m_textureManager = std::make_unique<Renderer::TextureManager>(m_textureSearchPaths);
     if (m_textureLoadCallback)
     {
@@ -118,7 +145,7 @@ void ProjectM::SetTextureLoadCallback(Renderer::TextureLoadCallback callback)
 void ProjectM::RenderFrame(uint32_t targetFramebufferObject /*= 0*/)
 {
     // Don't render if window area is zero.
-    if (m_windowWidth == 0 || m_windowHeight == 0)
+    if (m_windowWidth == 0 || m_windowHeight == 0 || !m_textureManager)
     {
         return;
     }
@@ -130,6 +157,11 @@ void ProjectM::RenderFrame(uint32_t targetFramebufferObject /*= 0*/)
     catch (const std::exception& ex)
     {
         LOG_ERROR(ex.what());
+        if (Renderer::Graphics::Get().IsLost())
+        {
+            // Not the preset's fault.
+            return;
+        }
         m_transition.reset();
         m_transitioningPreset.reset();
         m_activePreset.reset();
@@ -242,27 +274,68 @@ void ProjectM::Initialize()
     // Check the graphics API first before allocating any additional memory.
     Renderer::Graphics::Get().CheckRequirements();
 
+    m_spriteManager = std::make_unique<UserSprites::SpriteManager>();
+
     m_timeKeeper = std::make_unique<TimeKeeper>(m_presetDuration,
                                                 m_softCutDuration,
                                                 m_hardCutDuration,
                                                 m_easterEgg);
 
-    m_textureManager = std::make_unique<Renderer::TextureManager>(m_textureSearchPaths);
-    m_shaderCache = std::make_unique<Renderer::ShaderCache>();
-
-    m_transitionShaderManager = std::make_unique<Renderer::TransitionShaderManager>();
-
-    m_textureCopier = std::make_unique<Renderer::CopyTexture>();
-
-    m_spriteManager = std::make_unique<UserSprites::SpriteManager>();
-
-    m_touchRenderer = std::make_unique<Renderer::TouchRenderer>();
+    CreateGraphics();
 
     m_presetFactoryManager->initialize();
 
     LoadIdlePreset();
 
     m_timeKeeper->StartPreset();
+}
+
+void ProjectM::CreateGraphics()
+{
+    m_textureManager = std::make_unique<Renderer::TextureManager>(m_textureSearchPaths);
+    if (m_textureLoadCallback)
+    {
+        m_textureManager->SetTextureLoadCallback(m_textureLoadCallback);
+    }
+
+    m_shaderCache = std::make_unique<Renderer::ShaderCache>();
+
+    m_transitionShaderManager = std::make_unique<Renderer::TransitionShaderManager>();
+
+    m_textureCopier = std::make_unique<Renderer::CopyTexture>();
+
+    m_touchRenderer = std::make_unique<Renderer::TouchRenderer>();
+}
+
+void ProjectM::ReleaseGraphics()
+{
+    m_transition.reset();
+    m_transitioningPreset.reset();
+    m_activePreset.reset();
+    m_spriteManager->ReleaseGraphics();
+    m_touchRenderer.reset();
+    m_textureCopier.reset();
+    m_transitionShaderManager.reset();
+    m_shaderCache.reset();
+    m_textureManager.reset();
+}
+
+void ProjectM::RestoreGraphics()
+{
+    Renderer::Graphics::Get().CheckRequirements();
+
+    CreateGraphics();
+    m_spriteManager->RestoreGraphics(GetRenderContext());
+
+    // This isn't a preset change for the application.
+    auto const presetChangeNotified = m_presetChangeNotified;
+    LoadPreset(m_presetSource, false);
+    m_presetChangeNotified = presetChangeNotified;
+
+    if (Renderer::Graphics::Get().IsLost())
+    {
+        throw std::runtime_error("The graphics device was lost.");
+    }
 }
 
 void ProjectM::LoadIdlePreset()
@@ -325,6 +398,10 @@ auto ProjectM::WindowHeight() -> int
 
 auto ProjectM::AddUserSprite(const std::string& type, const std::string& spriteData) -> uint32_t
 {
+    if (!m_textureManager)
+    {
+        return 0;
+    }
     return m_spriteManager->Spawn(type, spriteData, GetRenderContext());
 }
 
@@ -370,6 +447,11 @@ void ProjectM::UserSpriteSetVariableValue(uint32_t spriteId, const std::string& 
 
 void ProjectM::BurnInTexture(uint32_t openGlTextureId, int left, int top, int width, int height)
 {
+    if (!m_textureManager)
+    {
+        return;
+    }
+
     if (m_activePreset)
     {
         m_activePreset->BindFramebuffer();

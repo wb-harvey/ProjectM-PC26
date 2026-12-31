@@ -49,10 +49,10 @@ auto SpriteManager::Spawn(const std::string& type,
     // Already at max sprites, destroy the oldest sprite to make room.
     if (m_sprites.size() == m_spriteSlots)
     {
-        Destroy(m_sprites.front().first);
+        Destroy(m_sprites.front().identifier);
     }
 
-    m_sprites.emplace_back(spriteIdentifier, std::move(sprite));
+    m_sprites.push_back({spriteIdentifier, std::move(sprite), type, spriteData, {}});
     m_spriteIdentifiers.insert(spriteIdentifier);
 
     return spriteIdentifier;
@@ -65,13 +65,18 @@ void SpriteManager::Draw(const Audio::FrameAudioData& audioData,
 {
     std::vector<SpriteIdentifier> toDestroy;
 
-    for (auto& idAndSprite : m_sprites)
+    for (auto& active : m_sprites)
     {
-        idAndSprite.second->Draw(audioData, renderContext, outputFramebufferObject, presets);
-
-        if (idAndSprite.second->Done())
+        if (!active.sprite)
         {
-            toDestroy.push_back(idAndSprite.first);
+            continue;
+        }
+
+        active.sprite->Draw(audioData, renderContext, outputFramebufferObject, presets);
+
+        if (active.sprite->Done())
+        {
+            toDestroy.push_back(active.identifier);
         }
     }
 
@@ -89,8 +94,8 @@ void SpriteManager::Destroy(SpriteIdentifier spriteIdentifier)
     }
 
     m_spriteIdentifiers.erase(spriteIdentifier);
-    m_sprites.remove_if([spriteIdentifier](const auto& idAndSprite) {
-        return idAndSprite.first == spriteIdentifier;
+    m_sprites.remove_if([spriteIdentifier](const auto& active) {
+        return active.identifier == spriteIdentifier;
     });
 }
 
@@ -108,9 +113,9 @@ auto SpriteManager::ActiveSpriteCount() const -> uint32_t
 auto SpriteManager::ActiveSpriteIdentifiers() const -> std::vector<SpriteIdentifier>
 {
     std::vector<SpriteIdentifier> identifierList;
-    for (auto& idAndSprite : m_sprites)
+    for (auto& active : m_sprites)
     {
-        identifierList.emplace_back(idAndSprite.first);
+        identifierList.emplace_back(active.identifier);
     }
 
     return identifierList;
@@ -123,7 +128,7 @@ void SpriteManager::SpriteSlots(uint32_t slots)
     // Remove excess sprites if limit was lowered
     while (m_sprites.size() > slots)
     {
-        m_spriteIdentifiers.erase(m_sprites.front().first);
+        m_spriteIdentifiers.erase(m_sprites.front().identifier);
         m_sprites.pop_front();
     }
 }
@@ -140,11 +145,11 @@ auto SpriteManager::GetSpriteVariableValue(SpriteIdentifier spriteIdentifier, co
         return 0.0;
     }
 
-    for (const auto& idAndSprite : m_sprites)
+    for (const auto& active : m_sprites)
     {
-        if (idAndSprite.first == spriteIdentifier)
+        if (active.identifier == spriteIdentifier && active.sprite)
         {
-            return idAndSprite.second->GetVariableValue(variableName);
+            return active.sprite->GetVariableValue(variableName);
         }
     }
 
@@ -158,12 +163,52 @@ void SpriteManager::SetSpriteVariableValue(SpriteIdentifier spriteIdentifier, co
         return;
     }
 
-    for (const auto& idAndSprite : m_sprites)
+    for (auto& active : m_sprites)
     {
-        if (idAndSprite.first == spriteIdentifier)
+        if (active.identifier == spriteIdentifier)
         {
-            idAndSprite.second->SetVariableValue(variableName, value);
+            active.variables[variableName] = value;
+            if (active.sprite)
+            {
+                active.sprite->SetVariableValue(variableName, value);
+            }
         }
+    }
+}
+
+void SpriteManager::ReleaseGraphics()
+{
+    for (auto& active : m_sprites)
+    {
+        active.sprite.reset();
+    }
+}
+
+void SpriteManager::RestoreGraphics(const Renderer::RenderContext& renderContext)
+{
+    std::vector<SpriteIdentifier> toDestroy;
+
+    for (auto& active : m_sprites)
+    {
+        try
+        {
+            auto sprite = Factory::CreateSprite(active.type);
+            sprite->Init(active.data, renderContext);
+            for (auto const& variable : active.variables)
+            {
+                sprite->SetVariableValue(variable.first, variable.second);
+            }
+            active.sprite = std::move(sprite);
+        }
+        catch (...)
+        {
+            toDestroy.push_back(active.identifier);
+        }
+    }
+
+    for (auto id : toDestroy)
+    {
+        Destroy(id);
     }
 }
 

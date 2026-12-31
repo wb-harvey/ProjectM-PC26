@@ -43,7 +43,11 @@ float4 main(float4 position : SV_Position) : SV_Target
 {
     uint width, height;
     image.GetDimensions(width, height);
-    return image.Load(int3(position.x, height - 1 - uint(position.y), 0));
+    float4 color = image.Load(int3(position.x, height - 1 - uint(position.y), 0));
+#ifdef CONVERT_FROM_SRGB
+    color.rgb = color.rgb <= 0.04045 ? color.rgb / 12.92 : pow(abs(color.rgb + 0.055) / 1.055, 2.4);
+#endif
+    return color;
 }
 )";
 
@@ -130,6 +134,49 @@ auto ToD3D(ColorFormat format) -> DXGI_FORMAT
         case ColorFormat::Stencil8:
         case ColorFormat::Depth24Stencil8:
             return DXGI_FORMAT_D24_UNORM_S8_UINT;
+    }
+}
+
+auto IsSrgbFormat(DXGI_FORMAT format) -> bool
+{
+    return format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
+           format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB ||
+           format == DXGI_FORMAT_B8G8R8X8_UNORM_SRGB;
+}
+
+/**
+ * @brief Returns whether colors from 0 to 1 can be written to images with this format.
+ */
+auto IsColorFormat(DXGI_FORMAT format) -> bool
+{
+    switch (format)
+    {
+        case DXGI_FORMAT_UNKNOWN:
+        case DXGI_FORMAT_R32G32B32A32_UINT:
+        case DXGI_FORMAT_R32G32B32A32_SINT:
+        case DXGI_FORMAT_R32G32B32_UINT:
+        case DXGI_FORMAT_R32G32B32_SINT:
+        case DXGI_FORMAT_R16G16B16A16_UINT:
+        case DXGI_FORMAT_R16G16B16A16_SINT:
+        case DXGI_FORMAT_R32G32_UINT:
+        case DXGI_FORMAT_R32G32_SINT:
+        case DXGI_FORMAT_R10G10B10A2_UINT:
+        case DXGI_FORMAT_R8G8B8A8_UINT:
+        case DXGI_FORMAT_R8G8B8A8_SINT:
+        case DXGI_FORMAT_R16G16_UINT:
+        case DXGI_FORMAT_R16G16_SINT:
+        case DXGI_FORMAT_R32_UINT:
+        case DXGI_FORMAT_R32_SINT:
+        case DXGI_FORMAT_R8G8_UINT:
+        case DXGI_FORMAT_R8G8_SINT:
+        case DXGI_FORMAT_R16_UINT:
+        case DXGI_FORMAT_R16_SINT:
+        case DXGI_FORMAT_R8_UINT:
+        case DXGI_FORMAT_R8_SINT:
+        case DXGI_FORMAT_R10G10B10_XR_BIAS_A2_UNORM: // Black isn't 0.
+            return false;
+        default:
+            return true;
     }
 }
 
@@ -405,6 +452,11 @@ void D3D11Graphics::CheckRequirements()
     }
 }
 
+auto D3D11Graphics::IsLost() -> bool
+{
+    return FAILED(m_device->GetDeviceRemovedReason());
+}
+
 auto D3D11Graphics::MaximumTextureSize() -> int
 {
     return D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
@@ -417,7 +469,7 @@ auto D3D11Graphics::CanRenderToHalfFloat() -> bool
 
 // Output
 
-void D3D11Graphics::SetOutput(ID3D11RenderTargetView* target)
+auto D3D11Graphics::SetOutput(ID3D11RenderTargetView* target) -> bool
 {
     // The application might have changed the render targets since the last frame.
     UnbindTargets();
@@ -426,7 +478,16 @@ void D3D11Graphics::SetOutput(ID3D11RenderTargetView* target)
     if (target == nullptr)
     {
         m_output = {};
-        return;
+        return true;
+    }
+
+    ComPtr<ID3D11Device> device;
+    target->GetDevice(&device);
+    if (device != m_device)
+    {
+        LOG_ERROR("[D3D11Graphics] The render target belongs to another device.");
+        m_outputTarget.Reset();
+        return false;
     }
 
     ComPtr<ID3D11Resource> resource;
@@ -435,8 +496,7 @@ void D3D11Graphics::SetOutput(ID3D11RenderTargetView* target)
     if (!Succeeded(resource.As(&texture), "use the render target, as it isn't a flat texture"))
     {
         m_outputTarget.Reset();
-        m_output = {};
-        return;
+        return false;
     }
 
     D3D11_TEXTURE2D_DESC textureDescription;
@@ -444,6 +504,14 @@ void D3D11Graphics::SetOutput(ID3D11RenderTargetView* target)
 
     D3D11_RENDER_TARGET_VIEW_DESC viewDescription;
     target->GetDesc(&viewDescription);
+
+    if (!IsColorFormat(viewDescription.Format))
+    {
+        LOG_ERROR("[D3D11Graphics] The render target has an unsupported format: " + std::to_string(viewDescription.Format));
+        m_outputTarget.Reset();
+        return false;
+    }
+    m_outputIsSrgb = IsSrgbFormat(viewDescription.Format);
 
     UINT mipLevel{};
     if (viewDescription.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2D)
@@ -477,7 +545,7 @@ void D3D11Graphics::SetOutput(ID3D11RenderTargetView* target)
 
     if (m_output.resource && m_output.width == width && m_output.height == height && m_output.format == format)
     {
-        return;
+        return true;
     }
 
     m_output = {};
@@ -485,6 +553,13 @@ void D3D11Graphics::SetOutput(ID3D11RenderTargetView* target)
     m_output.width = width;
     m_output.height = height;
     m_output.resource = CreateImage(TextureType::Texture2D, format, width, height, 1, false, nullptr);
+    return m_output.resource != nullptr;
+}
+
+void D3D11Graphics::ReleaseOutputTarget()
+{
+    UnbindTargets();
+    m_outputTarget.Reset();
 }
 
 void D3D11Graphics::FinishFrame()
@@ -499,9 +574,13 @@ void D3D11Graphics::FinishFrame()
     {
         auto const vertexShaderCode = CompileShader(outputVertexShader, true);
         auto const pixelShaderCode = CompileShader(outputPixelShader, false);
+        auto const srgbShaderCode = CompileShader(std::string("#define CONVERT_FROM_SRGB\n") + outputPixelShader, false);
         if (!Succeeded(m_device->CreateVertexShader(vertexShaderCode->GetBufferPointer(), vertexShaderCode->GetBufferSize(),
                                                     nullptr, &m_outputVertexShader),
                        "create the output vertex shader") ||
+            !Succeeded(m_device->CreatePixelShader(srgbShaderCode->GetBufferPointer(), srgbShaderCode->GetBufferSize(),
+                                                   nullptr, &m_outputPixelShaderSrgb),
+                       "create the output pixel shader") ||
             !Succeeded(m_device->CreatePixelShader(pixelShaderCode->GetBufferPointer(), pixelShaderCode->GetBufferSize(),
                                                    nullptr, &m_outputPixelShader),
                        "create the output pixel shader"))
@@ -521,7 +600,7 @@ void D3D11Graphics::FinishFrame()
     m_context->GSSetShader(nullptr, nullptr, 0);
     m_context->HSSetShader(nullptr, nullptr, 0);
     m_context->DSSetShader(nullptr, nullptr, 0);
-    m_context->PSSetShader(m_outputPixelShader.Get(), nullptr, 0);
+    m_context->PSSetShader(m_outputIsSrgb ? m_outputPixelShaderSrgb.Get() : m_outputPixelShader.Get(), nullptr, 0);
     m_context->PSSetShaderResources(0, 1, &image);
     m_context->RSSetState(m_rasterizerState.Get());
     m_context->RSSetViewports(1, &viewport);
