@@ -429,7 +429,7 @@ public:
     virtual void SetLineWidth(float width) = 0;
 
     /**
-     * @brief Sets the size of points in pixels. In OpenGL, the vertex shader sets it instead.
+     * @brief Sets the size of points in pixels. OpenGL ES uses the size set by the vertex shader instead.
      */
     virtual void SetPointSize(int size) = 0;
 

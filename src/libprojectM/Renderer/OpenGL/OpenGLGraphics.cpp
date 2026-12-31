@@ -889,8 +889,13 @@ void OpenGLGraphics::SetLineWidth(float width)
 
 void OpenGLGraphics::SetPointSize(int size)
 {
-    // Set by the vertex shader. Desktop OpenGL only uses that value if GL_PROGRAM_POINT_SIZE is enabled, which it isn't.
+#ifdef USE_GLES
+    // Always set by the vertex shader.
     static_cast<void>(size);
+#else
+    // Desktop OpenGL ignores the size of the vertex shader, unless the application has enabled GL_PROGRAM_POINT_SIZE.
+    glPointSize(static_cast<GLfloat>(size));
+#endif
 }
 
 auto OpenGLGraphics::LineWidthRange() -> std::pair<float, float>
