@@ -109,6 +109,11 @@ auto WaveformMath::GetUnsmoothedVertices(const PresetState& presetState,
     return vertices;
 }
 
+auto WaveformMath::LimitSamples(int samples, int viewportWidth) -> int
+{
+    return std::min(samples, std::max(2, viewportWidth / 3));
+}
+
 auto WaveformMath::IsLoop() -> bool
 {
     return false;

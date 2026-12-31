@@ -60,6 +60,14 @@ public:
      */
     static void SmoothWave(const VertexList& inputVertices, VertexList& outputVertices);
 
+    /**
+     * @brief Limits the number of points of a line to a third of the image width, as MilkDrop does.
+     * @param samples The number of points used in a wide image.
+     * @param viewportWidth The image width in pixels.
+     * @return The number of points to use, at least 2.
+     */
+    static auto LimitSamples(int samples, int viewportWidth) -> int;
+
 protected:
     /**
      * @brief Indicates whether the waveform uses spectrum or normal oscilloscope data.

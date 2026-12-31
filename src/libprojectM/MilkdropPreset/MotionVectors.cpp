@@ -88,7 +88,8 @@ void MotionVectors::Draw(const PerFrameContext& presetPerFrameContext, std::shar
 
     for (int y = 0; y < countY; y++)
     {
-        float const posY = (static_cast<float>(y) + 0.25f) / (static_cast<float>(countY) + divertY + 0.25f - 1.0f) - divertY2;
+        // MilkDrop counts the rows from the top of the image, while the positions start at the bottom here.
+        float const posY = 1.0f - ((static_cast<float>(y) + 0.25f) / (static_cast<float>(countY) + divertY + 0.25f - 1.0f) - divertY2);
 
         if (posY > 0.0001f && posY < 0.9999f)
         {

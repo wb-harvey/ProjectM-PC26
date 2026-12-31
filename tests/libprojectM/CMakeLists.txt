@@ -53,6 +53,7 @@ add_executable(projectM-unittest
         HLSLPreprocessorTest.cpp
         UtilsTest.cpp
         WaveformAlignerTest.cpp
+        WaveformMathTest.cpp
 
         $<TARGET_OBJECTS:Audio>
         $<TARGET_OBJECTS:MilkdropPreset>
@@ -79,6 +80,7 @@ target_compile_definitions(projectM-unittest
 target_include_directories(projectM-unittest
         PRIVATE
         "${PROJECTM_SOURCE_DIR}/src/libprojectM"
+        "${PROJECTM_SOURCE_DIR}/src/libprojectM/MilkdropPreset"
         "${PROJECTM_SOURCE_DIR}"
         "${PROJECTM_SOURCE_DIR}/vendor/hlslparser/src"
         # For tests using the expression contexts directly.

@@ -23,6 +23,11 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
   previous frame, and from all 576 samples instead of 480. The original projectM uses both channels. Presets which add
   these values up over time looked very different. Sound in the right channel only doesn't change them anymore.
 - The spectrum drawn by waveforms uses all 576 samples, as in MilkDrop.
+- The blur textures and the composite shader read the finished image of the previous frame with the new motion vectors, as
+  in MilkDrop. Before, both read the new image, and the motion vectors were too weak.
+- Waveforms in images narrower than 1,440 pixels have as many points as in MilkDrop, up to a third of the width. Before,
+  their number was divided by three.
+- Motion vectors are not upside down anymore.
 - Images with transparent parts keep their colors, as in MilkDrop. Before, the colors were multiplied by the transparency.
 - The playlist library removes presets which can't be loaded from the playlist. It tries up to 500 others.
 - GLEW and SOIL2 are not used anymore. `glew32.dll` doesn't need to go with the library.

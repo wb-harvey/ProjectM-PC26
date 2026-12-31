@@ -134,6 +134,16 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
     // Remove the u/v texture from the framebuffer.
     m_framebuffer.RemoveColorAttachment(m_currentFrameBuffer, 1);
 
+    // As in MilkDrop, the blur textures are made from the finished image of the previous frame, including the motion
+    // vectors. The composite shader of this frame and the warp shader of the next one use them.
+    {
+        const auto previousImage = m_framebuffer.GetColorAttachmentTexture(m_previousFrameBuffer, 0);
+        assert(previousImage.get());
+        m_state.blurTexture.Update(*previousImage, m_perFrameContext);
+        m_framebuffer.Bind(m_currentFrameBuffer);
+        Renderer::Graphics::Get().SetViewport(0, 0, renderContext.viewportSizeX, renderContext.viewportSizeY);
+    }
+
     m_sprite.DrawLayer(m_state, Sprite::Layer::AboveWarp);
 
     // Draw audio-data-related stuff
@@ -157,23 +167,21 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
     m_border.Draw(m_perFrameContext);
     m_sprite.DrawLayer(m_state, Sprite::Layer::AboveBorders);
 
-    // Update blur textures from the finished image of this frame, including shapes, waveforms and borders.
-    // MilkDrop 3.37 does the same. Presets feeding back the blur (e.g. reaction-diffusion) depend on it.
-    {
-        const auto currentImage = m_framebuffer.GetColorAttachmentTexture(m_currentFrameBuffer, 0);
-        assert(currentImage.get());
-        m_state.blurTexture.Update(*currentImage, m_perFrameContext);
-    }
-
     // Draw interactive finger touch waveforms into the preset FBO before compositing
     if (renderContext.touchRenderer != nullptr)
     {
         renderContext.touchRenderer->Draw(audioData, renderContext);
     }
 
-    // y-flip the image for final compositing again
-    m_flipTexture.Draw(*renderContext.shaderCache, m_framebuffer.GetColorAttachmentTexture(m_currentFrameBuffer, 0), nullptr, true, false);
-    m_state.mainTexture = m_flipTexture.Texture();
+    // MilkDrop's composite shader reads the same image as the warp shader: the previous frame with the motion vectors.
+    // It is still in the flip texture. Without a composite shader, the new image is shown. The first frame of a preset
+    // also shows the new one, as the previous image can be empty.
+    if (m_isFirstFrame || !m_finalComposite.HasCompositeShader())
+    {
+        // y-flip the image for final compositing again
+        m_flipTexture.Draw(*renderContext.shaderCache, m_framebuffer.GetColorAttachmentTexture(m_currentFrameBuffer, 0), nullptr, true, false);
+        m_state.mainTexture = m_flipTexture.Texture();
+    }
 
     // We no longer need the previous frame image, use it to render the final composite.
     m_framebuffer.BindRead(m_currentFrameBuffer);

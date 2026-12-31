@@ -8,12 +8,7 @@ namespace Waveforms {
 
 void Milkdrop2077Wave9::GenerateVertices(const PresetState& presetState, const PerFrameContext&)
 {
-    m_samples = Audio::WaveformSamples / 2;
-
-    if (m_samples > presetState.renderContext.viewportSizeX / 3)
-    {
-        m_samples /= 3;
-    }
+    m_samples = LimitSamples(Audio::WaveformSamples / 2, presetState.renderContext.viewportSizeX);
 
     m_wave1Vertices.resize(m_samples);
     m_wave2Vertices.resize(m_samples);
