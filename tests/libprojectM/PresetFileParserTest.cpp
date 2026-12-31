@@ -116,6 +116,39 @@ TEST(PresetFileParser, GetCodeWithRepeatedLine)
     EXPECT_EQ(code, "r=1.0;\ng=1.0;\nb=1.0;\n");
 }
 
+TEST(PresetFileParser, GetCodeRepeatedLineFurtherUp)
+{
+    // As in "BrainStain - re entry": a stray empty line with the same key above the code. Milkdrop uses the line
+    // which follows the previous one.
+    std::istringstream preset("per_frame_3 \nzoom=1\nper_frame_1=a=1;\nper_frame_2=b=2;\nper_frame_3=c=3;\nper_frame_4=d=4;\n");
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(preset));
+
+    EXPECT_EQ(parser.GetCode("per_frame_"), "a=1;\nb=2;\nc=3;\nd=4;\n");
+    EXPECT_EQ(parser.GetEquationCode("per_frame_").Code(), "a=1;\nb=2;\nc=3;\nd=4;");
+    EXPECT_EQ(parser.PresetValues().at("per_frame_3"), "");
+}
+
+TEST(PresetFileParser, GetCodeRepeatedLineNotBelowPrevious)
+{
+    // Another key in between: the search starts from the top and finds the first line.
+    std::istringstream preset("per_frame_2=first;\nper_frame_1=a=1;\nzoom=1\nper_frame_2=second;\nper_frame_3=c=3;\n");
+    PresetFileParser parser;
+    ASSERT_TRUE(parser.Read(preset));
+    EXPECT_EQ(parser.GetCode("per_frame_"), "a=1;\nfirst;\nc=3;\n");
+
+    // A line without a key also separates two lines, one without any delimiter doesn't.
+    std::istringstream noKey("warp_2=`first\nwarp_1=`a\n=\nwarp_2=`second\n");
+    PresetFileParser noKeyParser;
+    ASSERT_TRUE(noKeyParser.Read(noKey));
+    EXPECT_EQ(noKeyParser.GetCode("warp_"), "a\nfirst\n");
+
+    std::istringstream noDelimiter("warp_2=`first\nwarp_1=`a\n[section]\n\nwarp_2=`second\n");
+    PresetFileParser noDelimiterParser;
+    ASSERT_TRUE(noDelimiterParser.Read(noDelimiter));
+    EXPECT_EQ(noDelimiterParser.GetCode("warp_"), "a\nsecond\n");
+}
+
 TEST(PresetFileParser, GetCodeMultilineComment)
 {
     PresetFileParser parser;

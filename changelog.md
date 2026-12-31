@@ -90,6 +90,12 @@ Damaged presets and invalid sound could stop the application:
 - When the size of the image changes, the buffers are cleared and the preset starts again.
 - A locked `.milk3` file is refused with a message, so a program can go on to the next preset.
 
+### Fixed: repeated lines in presets
+
+If a line number of a code block appears twice in a preset, the line directly below the previous one is used, as in
+MilkDrop. Before, it was always the first one in the file. A few presets have a stray empty line further up, for example
+"BrainStain - re entry", and lost a part of their code.
+
 ### Fixed: shaders
 
 - `return;` in a function without a result.

@@ -2,8 +2,10 @@
 
 #include "EquationCode.hpp"
 
+#include <cstddef>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace libprojectM {
 namespace MilkdropPreset {
@@ -43,6 +45,10 @@ public:
      *
      * The function appends numbers to the prefix, starting with 1, and stops when a key is missing. This is following
      * Milkdrop's behaviour, so any gap in numbers will essentially cut off all code after the gap.
+     *
+     * If a key is repeated in the file, the line directly below the previous code line is used. Only if that one has
+     * another key, the first line with the wanted key is used. This is also what Milkdrop does: some presets have a
+     * stray empty line with the same key further up.
      *
      * @param keyPrefix The key prefix for the code block to be returned.
      * @return The code that was parsed from the given prefix. Empty if no code was found.
@@ -140,6 +146,21 @@ protected:
 
 private:
     /**
+     * @brief A line of the preset file.
+     */
+    struct Line {
+        std::string key;   //!< The key in lower case. Empty if the line starts with the delimiter.
+        std::string value; //!< The text after the delimiter.
+    };
+
+    /**
+     * @brief Finds all lines of a code block, in the order of their numbers.
+     * @param keyPrefix The key prefix for the code block to be returned.
+     * @return The values of the lines, up to the first missing number. Valid until the next call of Read().
+     */
+    auto FindCodeLines(const std::string& keyPrefix) const -> std::vector<const std::string*>;
+
+    /**
      * @brief Converts the string to lower-case.
      * Only letters A-Z are converted to a-z by default.
      * @param str The original string.
@@ -147,7 +168,9 @@ private:
      */
     static auto ToLower(std::string str) -> std::string;
 
-    ValueMap m_presetValues; //!< Map with preset keys and their value.
+    ValueMap m_presetValues;                     //!< Map with preset keys and their value.
+    std::vector<Line> m_lines;                   //!< All lines with a delimiter in file order, including repeated keys.
+    std::map<std::string, size_t> m_firstLines;  //!< Index of the first line in m_lines for each key.
 };
 
 } // namespace MilkdropPreset

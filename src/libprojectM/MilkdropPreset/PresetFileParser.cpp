@@ -82,24 +82,42 @@ auto PresetFileParser::Read(std::istream& presetStream) -> bool
     return !m_presetValues.empty();
 }
 
-auto PresetFileParser::GetCode(const std::string& keyPrefix) const -> std::string
+auto PresetFileParser::FindCodeLines(const std::string& keyPrefix) const -> std::vector<const std::string*>
 {
-    auto lowerKey = ToLower(keyPrefix);
+    auto const lowerKey = ToLower(keyPrefix);
 
-    std::stringstream code;                       //!< The parsed code
-    std::string key(lowerKey.length() + 5, '\0'); //!< Allocate a string that can hold up to 5 digits.
-
-    key.replace(0, lowerKey.length(), lowerKey);
+    std::vector<const std::string*> codeLines;
+    size_t next = m_lines.size(); //!< The line below the previous code line.
 
     for (int index{1}; index <= 99999; ++index)
     {
-        key.replace(lowerKey.length(), 5, std::to_string(index));
-        if (m_presetValues.find(key) == m_presetValues.end())
+        auto const key = lowerKey + std::to_string(index);
+
+        // Same as Milkdrop's _GetLineByName(): Only search from the top if the next line isn't the wanted one.
+        if (next >= m_lines.size() || m_lines[next].key != key)
         {
-            break;
+            auto const firstLine = m_firstLines.find(key);
+            if (firstLine == m_firstLines.end())
+            {
+                break;
+            }
+            next = firstLine->second;
         }
 
-        auto line = m_presetValues.at(key);
+        codeLines.push_back(&m_lines[next].value);
+        ++next;
+    }
+
+    return codeLines;
+}
+
+auto PresetFileParser::GetCode(const std::string& keyPrefix) const -> std::string
+{
+    std::stringstream code; //!< The parsed code
+
+    for (auto const* codeLine : FindCodeLines(keyPrefix))
+    {
+        auto line = *codeLine;
 
         // Remove backtick char in shader code
         if (!line.empty() && line.at(0) == '`')
@@ -260,25 +278,16 @@ void ReplaceMilkdropSyntax(EquationCode& equations)
 
 auto PresetFileParser::GetEquationCode(const std::string& keyPrefix) const -> EquationCode
 {
-    auto lowerKey = ToLower(keyPrefix);
-
     EquationCode code;
-    std::string key(lowerKey.length() + 5, '\0'); //!< Allocate a string that can hold up to 5 digits.
-
-    key.replace(0, lowerKey.length(), lowerKey);
 
     char lastCharacter{'\n'}; //!< Last character of the code so far.
     int pendingLineBreaks{};   //!< Line breaks between the code so far and the next line with code.
 
-    for (int index{1}; index <= 99999; ++index)
+    int index{};
+    for (auto const* codeLine : FindCodeLines(keyPrefix))
     {
-        key.replace(lowerKey.length(), 5, std::to_string(index));
-        if (m_presetValues.find(key) == m_presetValues.end())
-        {
-            break;
-        }
-
-        const auto& line = m_presetValues.at(key);
+        const auto& line = *codeLine;
+        ++index;
 
         // Same as Milkdrop's ReadCode() and StripLinefeedCharsAndComments(): Skip a leading backtick and cut off
         // // and \\ comments until the end of the line.
@@ -387,9 +396,16 @@ void PresetFileParser::ParseLine(const std::string& line)
     // Search for first delimiter, either space or equal
     auto varNameDelimiterPos = line.find_first_of(" =");
 
-    if (varNameDelimiterPos == std::string::npos || varNameDelimiterPos == 0)
+    if (varNameDelimiterPos == std::string::npos)
     {
-        // Empty line, delimiter at start of line or no delimiter found, skip.
+        // Empty line or no delimiter found, skip.
+        return;
+    }
+
+    if (varNameDelimiterPos == 0)
+    {
+        // Delimiter at start of line. It has no key, but as in Milkdrop, it still separates the lines around it.
+        m_lines.push_back({});
         return;
     }
 
@@ -397,11 +413,10 @@ void PresetFileParser::ParseLine(const std::string& line)
     std::string varName(ToLower(std::string(line.begin(), line.begin() + varNameDelimiterPos)));
     std::string value(line.begin() + varNameDelimiterPos + 1, line.end());
 
-    // Only add first occurrence to mimic Milkdrop behaviour
-    if (!varName.empty() && m_presetValues.find(varName) == m_presetValues.end())
-    {
-        m_presetValues.emplace(std::move(varName), std::move(value));
-    }
+    // Values use the first occurrence. Code blocks can also use a later one, see FindCodeLines().
+    m_presetValues.emplace(varName, value);
+    m_firstLines.emplace(varName, m_lines.size());
+    m_lines.push_back({std::move(varName), std::move(value)});
 }
 
 auto PresetFileParser::ToLower(std::string str) -> std::string
