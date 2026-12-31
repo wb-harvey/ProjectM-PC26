@@ -38,6 +38,8 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 - The colors of shapes, borders, motion vectors and the simple waveform are cut down to whole steps of 1/255, as in
   MilkDrop. Before, shapes with a low opacity became too strong over time.
 - The wobbling motion of the `warp` value is not upside down anymore. This changes most presets a little.
+- The `ang` value in warp shaders is not upside down anymore. It was already correct in composite shaders and in per-pixel
+  code.
 - Motion vectors are not upside down anymore. Those of a still image are one pixel long, as in MilkDrop. They were longer,
   which made some presets too bright.
 - Images with transparent parts keep their colors, as in MilkDrop. Before, the colors were multiplied by the transparency.
