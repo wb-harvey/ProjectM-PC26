@@ -170,6 +170,14 @@ static bool GetCanImplicitCast(const HLSLType& srcType, const HLSLType& dstType)
     return srcType.baseType == dstType.baseType;
 }
 
+/** True for the built-in functions which write to all of their arguments except the first one. */
+bool HasOutputs(const HLSLFunctionCall* functionCall)
+{
+    const char* const name = functionCall->function->name;
+    return functionCall->numArguments > 1 && functionCall->function->statement == NULL &&
+           (String_Equal(name, "modf") || String_Equal(name, "frexp") || String_Equal(name, "sincos"));
+}
+
 static int GetFunctionArguments(HLSLFunctionCall* functionCall, HLSLExpression* expression[], int maxArguments)
 {
     HLSLExpression* argument = functionCall->argument;
@@ -233,6 +241,25 @@ bool IsConstantValue(const HLSLExpression* expression)
 }
 
 /* True if the expression can be written twice without repeating a side effect. */
+bool IsNonZeroConstant(HLSLTree* tree, HLSLExpression* expression)
+{
+    if (!IsConstantValue(expression))
+    {
+        return false;
+    }
+
+    float values[4];
+    int const components = tree->GetExpressionValue(expression, values);
+    for (int i = 0; i < components; ++i)
+    {
+        if (values[i] == 0.0f || !std::isfinite(values[i]))
+        {
+            return false;
+        }
+    }
+    return components > 0;
+}
+
 bool IsSimpleLValue(const HLSLExpression* expression)
 {
     while (expression->nodeType == HLSLNodeType_MemberAccess)
@@ -285,6 +312,7 @@ GLSLGenerator::GLSLGenerator() :
     m_oddPowFunction[0]         = 0;
     m_vectorPowFunction[0]      = 0;
     m_fmodFunction[0]           = 0;
+    m_atan2Function[0]          = 0;
     m_outputPosition            = false;
     m_outputTargets             = 0;
 }
@@ -324,6 +352,7 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
 	ChooseUniqueName( "pow_odd", m_oddPowFunction, sizeof( m_oddPowFunction ) );
 	ChooseUniqueName( "pow_vec", m_vectorPowFunction, sizeof( m_vectorPowFunction ) );
 	ChooseUniqueName( "fmod_dx", m_fmodFunction, sizeof( m_fmodFunction ) );
+	ChooseUniqueName( "atan2_dx", m_atan2Function, sizeof( m_atan2Function ) );
 
     for (int i = 0; i < s_numReservedWords; ++i)
     {
@@ -578,14 +607,58 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
 		m_writer.WriteLine( 0, "vec4 %s(samplerCube samp, vec4 texCoord) { return %s(samp, texCoord.xyz, texCoord.w);  }", m_texCUBElodFunction, function);
 	}
 
+    // Writes the overloads of a function with one or two outputs. These can have another size or type than the input, for
+    // example "float w; float3 f = modf(x, w);": then only the first component is stored, or one value in all components.
+    auto const outputOverloads = [this](const char* function, const char* returnType, int numOutputs) {
+        static const char* const names[] = {"o1", "o2"};
+        for (int size = 1; size <= 4; ++size)
+        {
+            std::string const type = size > 1 ? "vec" + std::to_string(size) : "float";
+            for (int outputSize = 1; outputSize <= 4; ++outputSize)
+            {
+                for (bool isInteger : {false, true})
+                {
+                    if (outputSize == size && !isInteger)
+                    {
+                        // This is the function doing the calculation.
+                        continue;
+                    }
+                    std::string const outputType = outputSize > 1 ? (isInteger ? "ivec" : "vec") + std::to_string(outputSize) : isInteger ? "int" : "float";
+                    std::string parameters;
+                    std::string variables;
+                    std::string arguments;
+                    std::string assignments;
+                    for (int output = 0; output < numOutputs; ++output)
+                    {
+                        std::string const name = names[output];
+                        parameters += ", out " + outputType + " " + name;
+                        variables += type + " v" + name + "; ";
+                        arguments += ", v" + name;
+                        assignments += name + " = " + outputType + "(v" + name;
+                        for (int i = size; size > 1 && i < outputSize; ++i)
+                        {
+                            assignments += ", 0";
+                        }
+                        assignments += "); ";
+                    }
+                    bool const hasResult = returnType == NULL;
+                    m_writer.WriteLine(0, "%s %s(%s x%s) { %s%s%s(x%s); %s%s}", hasResult ? type.c_str() : returnType, function, type.c_str(), parameters.c_str(),
+                                       variables.c_str(), hasResult ? (type + " result = ").c_str() : "", function, arguments.c_str(), assignments.c_str(),
+                                       hasResult ? "return result; " : "");
+                }
+            }
+        }
+    };
+
     if (m_tree->NeedsFunction("modf"))
     {
-        if (m_version == Version_110 || m_version == Version_120 || m_version == Version_100_ES)
+        for (int size = 1; size <= 4; ++size)
         {
-            m_writer.WriteLine(0, "float %s(float x, out float ip) { ip = int(x); return x - ip; }", m_modfFunction);
-        } else {
-            m_writer.WriteLine(0, "float %s(float x, out float ip) { return modf(x, ip); }", m_modfFunction);
+            // trunc() is not available in all versions.
+            std::string const type = size > 1 ? "vec" + std::to_string(size) : "float";
+            m_writer.WriteLine(0, "%s %s(%s x, out %s ip) { ip = sign(x) * floor(abs(x)); return x - ip; }", type.c_str(), m_modfFunction, type.c_str(), type.c_str());
         }
+        outputOverloads(m_modfFunction, NULL, 1);
     }
     if (m_tree->NeedsFunction("frexp"))
     {
@@ -594,15 +667,15 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         m_writer.WriteLine(0, "vec2 %s(vec2 x, out vec2 e) { return vec2(%s(x.x, e.x), %s(x.y, e.y)); }", m_frexpFunction, m_frexpFunction, m_frexpFunction);
         m_writer.WriteLine(0, "vec3 %s(vec3 x, out vec3 e) { return vec3(%s(x.x, e.x), %s(x.y, e.y), %s(x.z, e.z)); }", m_frexpFunction, m_frexpFunction, m_frexpFunction, m_frexpFunction);
         m_writer.WriteLine(0, "vec4 %s(vec4 x, out vec4 e) { return vec4(%s(x.x, e.x), %s(x.y, e.y), %s(x.z, e.z), %s(x.w, e.w)); }", m_frexpFunction, m_frexpFunction, m_frexpFunction, m_frexpFunction, m_frexpFunction);
-        for (int size = 1; size <= 4; ++size)
-        {
-            // The exponent can also be a whole number.
-            std::string const suffix = size > 1 ? "vec" + std::to_string(size) : "";
-            std::string const floatType = size > 1 ? suffix : "float";
-            std::string const intType = size > 1 ? "i" + suffix : "int";
-            m_writer.WriteLine(0, "%s %s(%s x, out %s i) { %s e; %s m = %s(x, e); i = %s(e); return m; }", floatType.c_str(), m_frexpFunction, floatType.c_str(), intType.c_str(),
-                               floatType.c_str(), floatType.c_str(), m_frexpFunction, intType.c_str());
-        }
+        outputOverloads(m_frexpFunction, NULL, 1);
+    }
+    if (m_tree->NeedsFunction("atan2"))
+    {
+        // The result is 0 if both are 0. In GLSL, it is undefined.
+        m_writer.WriteLine(0, "float %s(float y, float x) { return (x == 0.0 && y == 0.0) ? 0.0 : atan(y, x); }", m_atan2Function);
+        m_writer.WriteLine(0, "vec2 %s(vec2 y, vec2 x) { return vec2(%s(y.x, x.x), %s(y.y, x.y)); }", m_atan2Function, m_atan2Function, m_atan2Function);
+        m_writer.WriteLine(0, "vec3 %s(vec3 y, vec3 x) { return vec3(%s(y.x, x.x), %s(y.y, x.y), %s(y.z, x.z)); }", m_atan2Function, m_atan2Function, m_atan2Function, m_atan2Function);
+        m_writer.WriteLine(0, "vec4 %s(vec4 y, vec4 x) { return vec4(%s(y.x, x.x), %s(y.y, x.y), %s(y.z, x.z), %s(y.w, x.w)); }", m_atan2Function, m_atan2Function, m_atan2Function, m_atan2Function, m_atan2Function);
     }
     if (m_tree->NeedsFunction("acos"))
     {
@@ -649,15 +722,14 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         m_writer.WriteLine(0, "vec2 %s(vec2 x, vec2 y) { return vec2(%s(x.x, y.x), %s(x.y, y.y)); }", m_altMultFunction, m_altMultFunction, m_altMultFunction);
         m_writer.WriteLine(0, "vec3 %s(vec3 x, vec3 y) { return vec3(%s(x.x, y.x), %s(x.y, y.y), %s(x.z, y.z)); }", m_altMultFunction, m_altMultFunction, m_altMultFunction, m_altMultFunction);
         m_writer.WriteLine(0, "vec4 %s(vec4 x, vec4 y) { return vec4(%s(x.x, y.x), %s(x.y, y.y), %s(x.z, y.z), %s(x.w, y.w)); }", m_altMultFunction, m_altMultFunction, m_altMultFunction, m_altMultFunction, m_altMultFunction);
-        // For matrix multiplication just perform the multiplication
-        m_writer.WriteLine(0, "mat2 %s(mat2 x, mat2 y) { return x * y; }", m_altMultFunction);
-        m_writer.WriteLine(0, "mat3 %s(mat3 x, mat3 y) { return x * y; }", m_altMultFunction);
-        m_writer.WriteLine(0, "mat4 %s(mat4 x, mat4 y) { return x * y; }", m_altMultFunction);
 
         /* Shader model 3 divides by multiplying with the reciprocal, so 0/0 is 0 and not NaN.
          * Dividing by zero returns a very large number instead of infinity, because GLSL's own
          * operations (matrix products, dot(), mix()) would turn "infinity * 0" into NaN again. */
-        m_writer.WriteLine(0, "float %s(float x, float y) { return (x == 0.0) ? 0.0 : ((y == 0.0) ? x * 1.0e30 : x / y); }", m_altDivFunction);
+        // The result is negative if only one value is, and this includes "-0".
+        bool const hasBits = m_version == Version_330 || m_version == Version_300_ES;
+        m_writer.WriteLine(0, "float %s(float x, float y) { return (x == 0.0) ? 0.0 : ((y == 0.0) ? x * %s : x / y); }", m_altDivFunction,
+                           hasBits ? "((floatBitsToInt(y) < 0) ? -1.0e30 : 1.0e30)" : "1.0e30");
         /* If the divisor is a constant zero, Direct3D's compiler already replaces the result with 0. */
         m_writer.WriteLine(0, "float %s(float x, float y) { return (y == 0.0) ? 0.0 : x / y; }", m_constantDivFunction);
         /* normalize() is x * rsq(dot(x, x)), so a zero vector stays zero. */
@@ -719,6 +791,7 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
             m_writer.WriteLine(0, "void %s(%s x, out %s s, out %s c) { s = sin(x); c = cos(x); }", m_sinCosFunction,
                 floatTypes[i], floatTypes[i], floatTypes[i]);
         }
+        outputOverloads(m_sinCosFunction, "void", 2);
     }
 
 	// special function to emulate ?: with bool{2,3,4} condition type
@@ -866,7 +939,13 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
         cast = false;
     }
 
-    if (cast)
+    // In HLSL, a number sets all components of a matrix, and not only the diagonal.
+    bool const fillsMatrix = cast && IsMatrixType(dstType->baseType) && IsScalarType(expression->expressionType);
+    if (fillsMatrix)
+    {
+        m_writer.Write("(%s(0.0) + float(", GetTypeName(*dstType));
+    }
+    else if (cast)
     {
         OutputCast(*dstType);
         m_writer.Write("(");
@@ -1088,9 +1167,30 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
                 m_writer.Write("))");
             } else {
                 bool handled = false;
-                if (m_options.flags & Flag_AlternateNanPropagation) {
+                if (IsMatrixType(binaryExpression->expressionType.baseType) &&
+                    (binaryExpression->binaryOp == HLSLBinaryOp_Mul ||
+                     (binaryExpression->binaryOp == HLSLBinaryOp_MulAssign && IsSimpleLValue(binaryExpression->expression1)))) {
+                    // In HLSL, * multiplies the single components. GLSL calculates the matrix product, which is mul() in HLSL.
+                    bool const isAssignment = binaryExpression->binaryOp == HLSLBinaryOp_MulAssign;
+                    m_writer.Write("(");
+                    if (isAssignment) {
+                        OutputExpression(binaryExpression->expression1);
+                        m_writer.Write(" = ");
+                    }
+                    m_writer.Write("matrixCompMult(");
+                    OutputExpression(binaryExpression->expression1, &binaryExpression->expressionType);
+                    m_writer.Write(", ");
+                    OutputExpression(binaryExpression->expression2, &binaryExpression->expressionType);
+                    m_writer.Write("))");
+                    handled = true;
+                }
+                else if (m_options.flags & Flag_AlternateNanPropagation) {
                     // Integers have no NaN, and the size of an array can't be calculated by a function.
-                    if (binaryExpression->binaryOp == HLSLBinaryOp_Mul &&
+                    if (binaryExpression->binaryOp == HLSLBinaryOp_Mul && IsFloatVectorOrScalar(binaryExpression->expressionType) &&
+                        (IsNonZeroConstant(m_tree, binaryExpression->expression1) || IsNonZeroConstant(m_tree, binaryExpression->expression2))) {
+                        // Can't be "0 * infinity", and a plain multiplication keeps the sign of a zero.
+                    }
+                    else if (binaryExpression->binaryOp == HLSLBinaryOp_Mul &&
                         !(binaryExpression->expressionType.baseType >= HLSLBaseType_Int && binaryExpression->expressionType.baseType <= HLSLBaseType_Int4)) {
                         // Punt to function that does not follow IEEE 754 NaN propagation rules
                         m_writer.Write("%s(", m_altMultFunction);
@@ -1451,6 +1551,25 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             }
             handled = true;
         }
+        else if (String_Equal(functionName, "round"))
+        {
+            // Direct3D 9 always rounds halves up. In GLSL, this depends on the graphics driver.
+            m_writer.Write("floor((");
+            OutputExpressionList(functionCall->argument, functionCall->function->argument);
+            m_writer.Write(") + 0.5)");
+            handled = true;
+        }
+        else if (HasOutputs(functionCall))
+        {
+            // The outputs are written, so they can't be converted. There are overloads for all combinations.
+            OutputIdentifier(functionName);
+            m_writer.Write("(");
+            OutputExpression(functionCall->argument, &functionCall->function->argument->type);
+            m_writer.Write(", ");
+            OutputExpressionList(functionCall->argument->nextExpression);
+            m_writer.Write(")");
+            handled = true;
+        }
         else if (String_Equal(functionName, "rsqrt"))
         {
             /* The documentation says that these functions return NaN for negative
@@ -1631,7 +1750,11 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
         m_writer.Write("<unknown expression>");
     }
 
-    if (cast)
+    if (fillsMatrix)
+    {
+        m_writer.Write("))");
+    }
+    else if (cast)
     {
         if (IsVectorType(dstType->baseType) || IsMatrixType(dstType->baseType))
         {
@@ -1693,7 +1816,7 @@ void GLSLGenerator::OutputIdentifier(const char* name)
 	}
     else if (String_Equal(name, "atan2"))
     {
-        name = "atan";
+        name = m_atan2Function;
     }
     else if (String_Equal(name, "sincos"))
     {

@@ -61,7 +61,6 @@ private:
     void OutputPower(HLSLExpression* base, HLSLExpression* exponent, const HLSLType& type);
     void OutputArgumentList(HLSLExpression* expression, const HLSLArgument* argument);
 
-    bool IsNonZeroConstant(HLSLExpression* expression);
 
     void Error(const char* format, ...);
 

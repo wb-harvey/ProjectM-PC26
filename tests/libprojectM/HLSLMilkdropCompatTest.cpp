@@ -131,3 +131,47 @@ TEST(HLSLMilkdropCompat, SamplerWordInCommentKeepsNextLine)
     EXPECT_EQ(program.find("float4 texsize_pw_main;"), std::string::npos) << program;
     EXPECT_NE(program.find("ret = mfnoise;"), std::string::npos) << program;
 }
+
+// MilkDrop's compiler treats a float1 as a vector with one component, see also D3D11GraphicsTest.CalculatesLikeDirect3D9.
+TEST(HLSLMilkdropCompat, Float1ShortensOtherArguments)
+{
+    const std::string globals = "float s; float1 f; float2 a; float3 b;\n";
+    auto const translate = [&](const std::string& value) {
+        return GenerateGLSL((globals + "float4 PS() : COLOR { float4 v = 0; " + value + " return v; }\n").c_str());
+    };
+
+    EXPECT_NE(translate("v.xyz = max(b, f);").find("max(float (b), f)"), std::string::npos) << translate("v.xyz = max(b, f);");
+    EXPECT_NE(translate("v.xyz = max(b, s);").find("max(b, vec3 (s))"), std::string::npos) << translate("v.xyz = max(b, s);");
+    EXPECT_NE(translate("v.x = distance(b, a);").find("distance(vec2 (b), a)"), std::string::npos) << translate("v.x = distance(b, a);");
+    // Not possible in MilkDrop, but accepted.
+    EXPECT_NE(translate("b *= f; v.xyz = b;").find("*= vec3 (f)"), std::string::npos) << translate("b *= f; v.xyz = b;");
+}
+
+TEST(HLSLMilkdropCompat, MatrixTimesMatrixIsNoMatrixProduct)
+{
+    const std::string glsl = GenerateGLSL(
+        "float2x2 m; float2x2 n;\n"
+        "float4 PS() : COLOR { float2x2 p = m * n; p *= m; p = p + 1.0; return p[0].xyxy; }\n");
+    ASSERT_FALSE(glsl.empty());
+    EXPECT_NE(glsl.find("mat2( (matrixCompMult(m, n)) )"), std::string::npos) << glsl;
+    EXPECT_NE(glsl.find("p = matrixCompMult(p, m)"), std::string::npos) << glsl;
+    // All components, not only the diagonal.
+    EXPECT_NE(glsl.find("(mat2(0.0) + float("), std::string::npos) << glsl;
+}
+
+TEST(HLSLMilkdropCompat, RoundsHalvesUp)
+{
+    const std::string glsl = GenerateGLSL(
+        "float3 b;\n"
+        "float4 PS() : COLOR { return float4(round(b), 1.0); }\n");
+    EXPECT_NE(glsl.find("floor((b) + 0.5)"), std::string::npos) << glsl;
+}
+
+TEST(HLSLMilkdropCompat, OutputsOfAnotherSize)
+{
+    const std::string glsl = GenerateGLSL(
+        "float3 b;\n"
+        "float4 PS() : COLOR { float w; float3 r = modf(b, w); float s; float c; sincos(b, s, c); return float4(r, w + s + c); }\n");
+    EXPECT_NE(glsl.find("(vec3 x, out float o1)"), std::string::npos) << glsl;
+    EXPECT_NE(glsl.find("(vec3 x, out float o1, out float o2)"), std::string::npos) << glsl;
+}

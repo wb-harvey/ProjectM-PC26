@@ -83,7 +83,7 @@ private:
     bool ParseArrayValues(HLSLExpression*& firstExpression, HLSLExpression*& lastExpression);
     bool ParseArgumentList(HLSLArgument*& firstArgument, int& numArguments, int& numOutputArguments);
     bool ParseDeclarationAssignment(HLSLDeclaration* declaration);
-    bool ParsePartialConstructor(HLSLExpression*& expression, HLSLBaseType type, const char* typeName);
+    bool ParsePartialConstructor(HLSLExpression*& expression, const HLSLType& type);
 
     bool ParseStateName(bool isSamplerState, bool isPipelineState, const char*& name, const EffectState *& state);
     bool ParseColorMask(int& mask);
@@ -128,6 +128,15 @@ private:
 
     /** Gets the type of the named field on the specified object type (fieldName can also specify a swizzle. ) */
     bool GetMemberType(const HLSLType& objectType, HLSLMemberAccess * memberAccess);
+
+    /** Finds the overload of a built-in function which only uses the components all arguments have, and shortens the arguments. */
+    const HLSLFunction* ShortenArguments(HLSLFunctionCall* functionCall, const HLSLFunction* function);
+
+    /** Wraps an expression in a cast to the given type. Keeps its place in a list of expressions. */
+    HLSLExpression* AddCast(HLSLExpression* expression, HLSLBaseType type);
+
+    /** Only keeps the first component of a calculation with a float1. */
+    HLSLExpression* KeepFirstComponent(HLSLExpression* expression);
 
     bool CheckTypeCast(const HLSLType& srcType, const HLSLType& dstType);
 

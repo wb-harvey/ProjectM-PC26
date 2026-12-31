@@ -1240,6 +1240,28 @@ static CompareFunctionsResult CompareFunctions(HLSLTree* tree, const HLSLFunctio
 
 }
 
+static bool IsPlainNumber(const HLSLType& type)
+{
+    return IsScalarType(type) && !type.array && (type.flags & HLSLTypeFlag_SingleComponent) == 0;
+}
+
+/** True for a float1, and for calculations which have this type in HLSL. */
+static bool IsSingleComponent(const HLSLType& type)
+{
+    return (type.flags & HLSLTypeFlag_SingleComponent) != 0 && !type.array && (IsScalarType(type) || IsVectorType(type));
+}
+
+static HLSLBaseType GetFirstComponentType(HLSLBaseType type)
+{
+    switch (baseTypeDescriptions[type].numericType)
+    {
+    case NumericType_Bool: return HLSLBaseType_Bool;
+    case NumericType_Int:  return HLSLBaseType_Int;
+    case NumericType_Uint: return HLSLBaseType_Uint;
+    default:               return HLSLBaseType_Float;
+    }
+}
+
 static bool GetBinaryOpResultType(HLSLBinaryOp binaryOp, const HLSLType& type1, const HLSLType& type2, HLSLType& result)
 {
 
@@ -1577,6 +1599,7 @@ bool HLSLParser::ParseTopLevel(HLSLStatement*& statement)
             function->name                  = globalName;
             function->returnType.baseType   = type.baseType;
             function->returnType.typeName   = type.typeName;
+            function->returnType.flags      = type.flags & HLSLTypeFlag_SingleComponent;
             function->attributes            = attributes;
 
             BeginScope();
@@ -2427,6 +2450,12 @@ bool HLSLParser::ParseBinaryOperators(int priority, HLSLExpression*& expression)
             {
                 return false;
             }
+            // A plain number on the left turns a float1 on the right into one as well.
+            if (IsPlainNumber(expression->expressionType))
+            {
+                expression2 = KeepFirstComponent(expression2);
+            }
+
             HLSLBinaryExpression* binaryExpression = m_tree->AddNode<HLSLBinaryExpression>(fileName, line);
             binaryExpression->binaryOp    = binaryOp;
             binaryExpression->expression1 = expression;
@@ -2444,6 +2473,13 @@ bool HLSLParser::ParseBinaryOperators(int priority, HLSLExpression*& expression)
             // Propagate constness.
             binaryExpression->expressionType.flags = (expression->expressionType.flags | expression2->expressionType.flags) & HLSLTypeFlag_Const;
 
+            // Otherwise, the result is also a float1.
+            if (!IsPlainNumber(expression->expressionType) && !IsMatrixType(binaryExpression->expressionType.baseType) &&
+                (IsSingleComponent(expression->expressionType) || IsSingleComponent(expression2->expressionType)))
+            {
+                binaryExpression->expressionType.flags |= HLSLTypeFlag_SingleComponent;
+            }
+
             expression = binaryExpression;
         }
         else if (_conditionalOpPriority > priority && Accept('?'))
@@ -2457,6 +2493,15 @@ bool HLSLParser::ParseBinaryOperators(int priority, HLSLExpression*& expression)
             if (!ParseBinaryExpression(0, expression1) || !Expect(':') || !ParseBinaryExpression(_conditionalOpPriority - 1, expression2) || !AddLevel())
             {
                 return false;
+            }
+
+            if (IsPlainNumber(expression1->expressionType))
+            {
+                expression2 = KeepFirstComponent(expression2);
+            }
+            if (IsScalarType(expression1->expressionType) && IsScalarType(expression2->expressionType))
+            {
+                conditionalExpression->condition = KeepFirstComponent(conditionalExpression->condition);
             }
 
             // Make sure both cases have compatible types.
@@ -2499,21 +2544,58 @@ bool HLSLParser::ParseBinaryOperators(int priority, HLSLExpression*& expression)
     return true;
 }
 
-bool HLSLParser::ParsePartialConstructor(HLSLExpression*& expression, HLSLBaseType type, const char* typeName)
+HLSLExpression* HLSLParser::AddCast(HLSLExpression* expression, HLSLBaseType type)
+{
+    HLSLCastingExpression* castingExpression = m_tree->AddNode<HLSLCastingExpression>(expression->fileName, expression->line);
+    castingExpression->type.baseType = type;
+    castingExpression->expression = expression;
+    castingExpression->expressionType.baseType = type;
+    castingExpression->expressionType.flags = expression->expressionType.flags & HLSLTypeFlag_Const;
+    castingExpression->nextExpression = expression->nextExpression;
+    expression->nextExpression = NULL;
+    return castingExpression;
+}
+
+HLSLExpression* HLSLParser::KeepFirstComponent(HLSLExpression* expression)
+{
+    if (!IsSingleComponent(expression->expressionType) || !IsVectorType(expression->expressionType))
+    {
+        return expression;
+    }
+    return AddCast(expression, GetFirstComponentType(expression->expressionType.baseType));
+}
+
+bool HLSLParser::ParsePartialConstructor(HLSLExpression*& expression, const HLSLType& type)
 {
     const char* fileName = GetFileName();
     int         line     = GetLineNumber();
 
     HLSLConstructorExpression* constructorExpression = m_tree->AddNode<HLSLConstructorExpression>(fileName, line);
-    constructorExpression->type.baseType = type;
-    constructorExpression->type.typeName = typeName;
+    constructorExpression->type.baseType = type.baseType;
+    constructorExpression->type.typeName = type.typeName;
     int numArguments = 0;
     if (!ParseExpressionList(')', false, constructorExpression->argument, numArguments))
     {
         return false;
     }
     constructorExpression->expressionType = constructorExpression->type;
-    constructorExpression->expressionType.flags = HLSLTypeFlag_Const;
+    constructorExpression->expressionType.flags = HLSLTypeFlag_Const | (type.flags & HLSLTypeFlag_SingleComponent);
+
+    // A calculation with a float1 only provides one value.
+    int numValues = 0;
+    for (const HLSLExpression* argument = constructorExpression->argument; argument != NULL; argument = argument->nextExpression)
+    {
+        const BaseTypeDescription& description = baseTypeDescriptions[argument->expressionType.baseType];
+        numValues += IsSingleComponent(argument->expressionType) ? 1 : description.numComponents * description.height;
+    }
+    const BaseTypeDescription& constructedType = baseTypeDescriptions[type.baseType];
+    if (numArguments > 1 && numValues == constructedType.numComponents * constructedType.height)
+    {
+        for (HLSLExpression** argument = &constructorExpression->argument; *argument != NULL; argument = &(*argument)->nextExpression)
+        {
+            *argument = KeepFirstComponent(*argument);
+        }
+    }
     expression = constructorExpression;
     return true;
 }
@@ -2565,7 +2647,7 @@ bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression)
             unaryExpression->expressionType = HLSLType(HLSLBaseType_Bool);
 
             // Propagate constness.
-            unaryExpression->expressionType.flags = unaryExpression->expression->expressionType.flags & HLSLTypeFlag_Const;
+            unaryExpression->expressionType.flags = unaryExpression->expression->expressionType.flags & (HLSLTypeFlag_Const | HLSLTypeFlag_SingleComponent);
         }
 
         if (unaryOp == HLSLUnaryOp_Negative || unaryOp == HLSLUnaryOp_Positive)
@@ -2620,7 +2702,7 @@ bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression)
             }
 
             // The constructor is the first operand of the expression inside the parentheses.
-            if (!ParsePartialConstructor(expression, type.baseType, type.typeName) ||
+            if (!ParsePartialConstructor(expression, type) ||
                 !ParsePostfixOperators(expression) ||
                 !ParseBinaryOperators(0, expression))
             {
@@ -2718,7 +2800,7 @@ bool HLSLParser::ParseTerminalExpression(HLSLExpression*& expression)
         if (AcceptType(/*allowVoid=*/false, type))
         {
             Expect('(');
-            if (!ParsePartialConstructor(expression, type.baseType, type.typeName))
+            if (!ParsePartialConstructor(expression, type))
             {
                 return false;
             }
@@ -2913,6 +2995,7 @@ bool HLSLParser::ParsePostfixOperators(HLSLExpression*& expression)
                 return false;
             }
 
+            function = ShortenArguments(functionCall, function);
             functionCall->function = function;
             functionCall->expressionType = function->returnType;
             expression = functionCall;
@@ -4635,6 +4718,20 @@ bool HLSLParser::AcceptType(bool allowVoid, HLSLType& type/*, bool acceptFlags*/
 
     int token = m_tokenizer.GetToken();
 
+    switch (token)
+    {
+    case HLSLToken_Float1:
+    case HLSLToken_Float1x1:
+    case HLSLToken_Half1:
+    case HLSLToken_Half1x1:
+    case HLSLToken_Double1:
+    case HLSLToken_Double1x1:
+        type.flags |= HLSLTypeFlag_SingleComponent;
+        break;
+    default:
+        break;
+    }
+
     // Check built-in types.
     type.baseType = HLSLBaseType_Void;
     switch (token)
@@ -5146,6 +5243,90 @@ const HLSLFunction* HLSLParser::MatchFunctionCall(const HLSLFunctionCall* functi
     }
 
     return matchedFunction;
+}
+
+const HLSLFunction* HLSLParser::ShortenArguments(HLSLFunctionCall* functionCall, const HLSLFunction* function)
+{
+    bool isIntrinsic = false;
+    for (int i = 0; i < _numIntrinsics && !isIntrinsic; ++i)
+    {
+        isIntrinsic = function == &_intrinsic[i].function;
+    }
+    if (!isIntrinsic || function->numArguments != functionCall->numArguments)
+    {
+        return function;
+    }
+
+    // The size the function would be called with, and the one all arguments have. A plain number fits any size.
+    bool const isMultiplication = String_Equal(function->name, "mul");
+    int size = 1;
+    int commonSize = 4;
+    const HLSLArgument* parameter = function->argument;
+    for (const HLSLExpression* argument = functionCall->argument; argument != NULL; argument = argument->nextExpression, parameter = parameter->nextArgument)
+    {
+        if (!IsScalarType(parameter->type) && !IsVectorType(parameter->type))
+        {
+            // Matrices and textures.
+            return function;
+        }
+
+        int const parameterSize = baseTypeDescriptions[parameter->type.baseType].numComponents;
+        size = std::max(size, parameterSize);
+        if (IsSingleComponent(argument->expressionType) && (parameterSize > 1 || isMultiplication))
+        {
+            commonSize = 1;
+        }
+        else if (IsVectorType(argument->expressionType) && parameterSize > 1)
+        {
+            commonSize = std::min(commonSize, baseTypeDescriptions[argument->expressionType.baseType].numComponents);
+        }
+    }
+    if (commonSize >= size)
+    {
+        return function;
+    }
+
+    const HLSLFunction* shorterFunction = NULL;
+    for (int i = 0; i < _numIntrinsics && shorterFunction == NULL; ++i)
+    {
+        const HLSLFunction* candidate = &_intrinsic[i].function;
+        if (!String_Equal(candidate->name, function->name) || candidate->numArguments != function->numArguments)
+        {
+            continue;
+        }
+
+        bool matches = true;
+        const HLSLArgument* candidateParameter = candidate->argument;
+        for (parameter = function->argument; parameter != NULL && matches; parameter = parameter->nextArgument, candidateParameter = candidateParameter->nextArgument)
+        {
+            const BaseTypeDescription& description = baseTypeDescriptions[parameter->type.baseType];
+            const BaseTypeDescription& candidateDescription = baseTypeDescriptions[candidateParameter->type.baseType];
+            matches = (IsScalarType(candidateParameter->type) || IsVectorType(candidateParameter->type)) &&
+                      candidateDescription.numericType == description.numericType &&
+                      candidateDescription.numComponents == (description.numComponents == 1 ? 1 : commonSize);
+        }
+        shorterFunction = matches ? candidate : NULL;
+    }
+    if (shorterFunction == NULL)
+    {
+        return function;
+    }
+
+    // These write to all arguments except the first one, so only that one can be converted.
+    bool const hasOutputs = String_Equal(function->name, "modf") || String_Equal(function->name, "frexp") || String_Equal(function->name, "sincos");
+    parameter = shorterFunction->argument;
+    for (HLSLExpression** argument = &functionCall->argument; *argument != NULL; argument = &(*argument)->nextExpression, parameter = parameter->nextArgument)
+    {
+        if (baseTypeDescriptions[(*argument)->expressionType.baseType].numComponents > baseTypeDescriptions[parameter->type.baseType].numComponents)
+        {
+            *argument = AddCast(*argument, parameter->type.baseType);
+        }
+        if (hasOutputs)
+        {
+            break;
+        }
+    }
+    return shorterFunction;
 }
 
 bool HLSLParser::GetMemberType(const HLSLType& objectType, HLSLMemberAccess * memberAccess)

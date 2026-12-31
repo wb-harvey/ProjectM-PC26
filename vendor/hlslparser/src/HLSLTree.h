@@ -336,6 +336,11 @@ enum HLSLTypeFlags
 
     // Misc.
     HLSLTypeFlag_NoPromote = 0x200000,
+
+    // A float1, half1 or int1. HLSL treats it as a vector with one component: calculations with longer vectors only use
+    // their first component. The base type is the scalar one, or a longer vector if the calculation keeps the other
+    // components for code which HLSL would refuse, but which has always worked here.
+    HLSLTypeFlag_SingleComponent = 0x400000,
 };
 
 enum HLSLAttributeType

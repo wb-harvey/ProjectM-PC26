@@ -1010,6 +1010,70 @@ TEST_F(D3D11GraphicsTest, PresetShadersReadTextures)
     Sampler::Unbind(0);
 }
 
+// All expected values were measured with the compiler MilkDrop 2 uses (d3dx9_31.dll, ps_3_0).
+TEST_F(D3D11GraphicsTest, CalculatesLikeDirect3D9)
+{
+    std::string const variables{"float s = two; float1 f = two; float2 a = vec.yz; float3 b = vec.yzw; float4 v = 0;\n"};
+    std::string const functions{"float1 One(float x) { return x; }\n"};
+    struct {
+        const char* code;
+        const char* expected;
+    } const tests[] = {
+        // Functions only use the first components if one argument is a float1.
+        {"v.xyz = pow(b, f);", "4, 4, 4, 0"},
+        {"v.xyz = pow(b, s);", "4, 9, 16, 0"},
+        {"v.xyz = max(b, f);", "2, 2, 2, 0"},
+        {"v.xyz = lerp(b, b * 2, f - 1);", "4, 4, 4, 0"},
+        {"v.xyz = saturate(b * f * 0.1);", "0.4, 0.4, 0.4, 0"},
+        {"v.xyz = mul(f, b);", "4, 4, 4, 0"},
+        {"v.x = dot(b, f);", "4, 0, 0, 0"},
+        {"v.x = dot(b, s);", "18, 0, 0, 0"},
+        {"v.x = length(b * f);", "4, 0, 0, 0"},
+        // The result of a calculation has the type of its left side if that is a number, otherwise it is a float1.
+        {"v.x = dot(b, f * s);", "8, 0, 0, 0"},
+        {"v.x = dot(b, s * f);", "36, 0, 0, 0"},
+        {"v.x = dot(b, 1 - f);", "-9, 0, 0, 0"},
+        {"v.x = dot(b, -f);", "-4, 0, 0, 0"},
+        {"v.x = dot(b, f.x);", "18, 0, 0, 0"},
+        {"v.x = dot(b, abs(f));", "18, 0, 0, 0"},
+        {"v.x = dot(b, One(s));", "4, 0, 0, 0"},
+        {"v.x = dot(b, float1(s));", "4, 0, 0, 0"},
+        {"v.x = dot(b, (float)f);", "18, 0, 0, 0"},
+        {"v.xyz = 1 - s * (b * f);", "-7, -7, -7, 0"},
+        {"v = float4(b * f, b);", "4, 2, 3, 4"},
+        {"v.xyz = (b * f > 5) ? 1 : 2;", "2, 2, 2, 0"},
+        // Direct3D 9 refuses this. All components are used, so such presets still work.
+        {"b *= f; v.xyz = b;", "4, 6, 8, 0"},
+        // The shorter vector counts.
+        {"v.x = distance(a * 3, b);", "7.2111, 0, 0, 0"},
+        {"v.x = length(min(a * 3, b * 3));", "10.8167, 0, 0, 0"},
+        // Outputs with another size.
+        {"float w; v.xyz = modf(b * 0.6, w); v.w = w;", "0.2, 0.8, 0.4, 1"},
+        {"float3 w; v.xyz = modf(b * 0.6, w); v.w = w.z;", "0.2, 0.8, 0.4, 2"},
+        {"float3 w; v.x = modf(s * 1.3, w); v.yzw = w;", "0.6, 2, 2, 2"},
+        {"float1 w; v.xyz = modf(b * 0.6, w); v.w = w;", "0.2, 0.2, 0.2, 1"},
+        {"int w; v.x = modf(-s * 1.3, w); v.y = w;", "-0.6, -2, 0, 0"},
+        {"float w; v.xyz = frexp(b, w); v.w = w;", "1, 0.75, 1, 1"},
+        {"float o, p; sincos(b, o, p); v.x = o; v.y = p;", "0.9093, -0.4161, 0, 0"},
+        {"float3 o, p; sincos(s, o, p); v.xyz = o;", "0.9093, 0.9093, 0.9093, 0"},
+        // Halves are always rounded up.
+        {"v = round(vec - 0.5);", "1, 2, 3, 4"},
+        {"v = round(-vec - 0.5);", "-1, -2, -3, -4"},
+        // The sign of zero.
+        {"v.x = one / zero > 0; v.y = one / -zero < 0; v.z = one / (zero * -1) < 0; v.w = -one / -zero > 0;", "1, 1, 1, 1"},
+        {"v.x = atan2(zero, one - 1);", "0, 0, 0, 0"},
+        // Matrices.
+        {"float2x2 m = float2x2(vec); m = m * m; v = float4(m[0], m[1]);", "1, 4, 9, 16"},
+        {"float2x2 m = float2x2(vec); m *= m; v = float4(m[0], m[1]);", "1, 4, 9, 16"},
+        {"float2x2 m = float2x2(vec); m = m + s; v = float4(m[0], m[1]);", "3, 4, 5, 6"},
+    };
+    for (auto const& test : tests)
+    {
+        auto const color = Run(variables + test.code + "\nret = abs(v - float4(" + test.expected + ")) < 0.001;", functions);
+        EXPECT_TRUE(Near(color, Pixel{{255, 255, 255, 255}})) << test.code;
+    }
+}
+
 TEST_F(D3D11GraphicsTest, DrawsPresets)
 {
     struct TestProjectM : ProjectM {

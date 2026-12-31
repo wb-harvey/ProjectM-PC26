@@ -137,7 +137,7 @@ void HLSLGenerator::OutputHelperFunctions()
         const char* const type = typeName.c_str();
 
         m_writer.WriteLine(0, "%s dx_mul(%s x, %s y) { return (x == 0.0 || y == 0.0) ? 0.0 : x * y; }", type, type, type);
-        m_writer.WriteLine(0, "%s dx_div(%s x, %s y) { return x == 0.0 ? 0.0 : (y == 0.0 ? x * 1.0e30 : x / (y == 0.0 ? 1.0 : y)); }", type, type, type);
+        m_writer.WriteLine(0, "%s dx_div(%s x, %s y) { return x == 0.0 ? 0.0 : (y == 0.0 ? x * (asint(y) < 0 ? -1.0e30 : 1.0e30) : x / (y == 0.0 ? 1.0 : y)); }", type, type, type);
         m_writer.WriteLine(0, "%s dx_divc(%s x, %s y) { return y == 0.0 ? 0.0 : x / (y == 0.0 ? 1.0 : y); }", type, type, type);
         m_writer.WriteLine(0, "%s dx_pow(%s x, %s y) { return y == 0.0 ? 1.0 : pow(abs(x), y); }", type, type, type);
         m_writer.WriteLine(0, "%s dx_pow_odd(%s x, %s y) { return x < 0.0 ? -dx_pow(x, y) : dx_pow(x, y); }", type, type, type);
@@ -177,10 +177,52 @@ void HLSLGenerator::OutputHelperFunctions()
         }
         if (m_tree->NeedsFunction("frexp"))
         {
-            // The mantissa is above 0.5 and up to 1. The exponent can also be a whole number.
+            // The mantissa is above 0.5 and up to 1.
             m_writer.WriteLine(0, "%s dx_frexp(%s x, out %s e) { e = x == 0.0 ? 0.0 : ceil(log2(abs(x))); return x / exp2(e); }", type, type, type);
-            m_writer.WriteLine(0, "%s dx_frexp(%s x, out int%s i) { %s e; %s m = dx_frexp(x, e); i = (int%s)e; return m; }",
-                               type, type, sizeName.c_str(), type, type, sizeName.c_str());
+        }
+        if (m_tree->NeedsFunction("modf"))
+        {
+            m_writer.WriteLine(0, "%s dx_modf(%s x, out %s e) { e = trunc(x); return x - e; }", type, type, type);
+        }
+        if (m_tree->NeedsFunction("sincos"))
+        {
+            m_writer.WriteLine(0, "void dx_sincos(%s x, out %s s, out %s c) { s = sin(x); c = cos(x); }", type, type, type);
+        }
+
+        // The outputs can have another size or type than the input: then only the first components are stored, or one value in
+        // all components.
+        for (int outputSize = 1; outputSize <= 4; ++outputSize)
+        {
+            std::string zeros;
+            for (int i = size; size > 1 && i < outputSize; ++i)
+            {
+                zeros += ", 0";
+            }
+            for (const char* scalarType : {"float", "int"})
+            {
+                if (outputSize == size && scalarType[0] == 'f')
+                {
+                    // This is the function doing the calculation.
+                    continue;
+                }
+                std::string const outputName = scalarType + (outputSize > 1 ? std::to_string(outputSize) : "");
+                const char* const output = outputName.c_str();
+                std::string const conversion = zeros.empty() ? "(" + outputName + ")(" : outputName + "(";
+                const char* const convert = conversion.c_str();
+                for (const char* function : {"frexp", "modf"})
+                {
+                    if (m_tree->NeedsFunction(function))
+                    {
+                        m_writer.WriteLine(0, "%s dx_%s(%s x, out %s o) { %s e; %s r = dx_%s(x, e); o = %se%s); return r; }", type, function, type, output,
+                                           type, type, function, convert, zeros.c_str());
+                    }
+                }
+                if (m_tree->NeedsFunction("sincos"))
+                {
+                    m_writer.WriteLine(0, "void dx_sincos(%s x, out %s s, out %s c) { %s vs; %s vc; dx_sincos(x, vs, vc); s = %svs%s); c = %svc%s); }", type,
+                                       output, output, type, type, convert, zeros.c_str(), convert, zeros.c_str());
+                }
+            }
         }
     }
 }
@@ -745,29 +787,10 @@ void HLSLGenerator::OutputUnaryExpression(HLSLUnaryExpression* expression)
     m_writer.Write("%s)", after);
 }
 
-bool HLSLGenerator::IsNonZeroConstant(HLSLExpression* expression)
-{
-    if (!IsConstantValue(expression))
-    {
-        return false;
-    }
-
-    float values[4];
-    int const components = m_tree->GetExpressionValue(expression, values);
-    for (int i = 0; i < components; ++i)
-    {
-        if (values[i] == 0.0f || !std::isfinite(values[i]))
-        {
-            return false;
-        }
-    }
-    return components > 0;
-}
-
 void HLSLGenerator::OutputMultiplication(HLSLExpression* factor1, HLSLExpression* factor2, const HLSLType& type)
 {
     // The result can only differ if one value is 0 while the other one is infinite.
-    bool const isPlain = !IsFloatVectorOrScalar(type) || IsNonZeroConstant(factor1) || IsNonZeroConstant(factor2);
+    bool const isPlain = !IsFloatVectorOrScalar(type) || IsNonZeroConstant(m_tree, factor1) || IsNonZeroConstant(m_tree, factor2);
     m_writer.Write("%s(", isPlain ? "" : "dx_mul");
     OutputExpression(factor1, &type);
     m_writer.Write("%s", isPlain ? " * " : ", ");
@@ -777,7 +800,7 @@ void HLSLGenerator::OutputMultiplication(HLSLExpression* factor1, HLSLExpression
 
 void HLSLGenerator::OutputDivision(HLSLExpression* dividend, HLSLExpression* divisor, const HLSLType& type)
 {
-    bool const isPlain = !IsFloatVectorOrScalar(type) || IsNonZeroConstant(divisor);
+    bool const isPlain = !IsFloatVectorOrScalar(type) || IsNonZeroConstant(m_tree, divisor);
     m_writer.Write("%s(", isPlain ? "" : IsConstantValue(divisor) ? "dx_divc" : "dx_div");
     OutputExpression(dividend, &type);
     m_writer.Write("%s", isPlain ? " / " : ", ");
@@ -926,6 +949,26 @@ void HLSLGenerator::OutputFunctionCall(HLSLFunctionCall* functionCall)
         return;
     }
 
+    if (String_Equal(name, "round"))
+    {
+        // Direct3D 9 always rounds halves up, Direct3D 11 to the next even number.
+        m_writer.Write("floor((");
+        OutputArgumentList(functionCall->argument, function->argument);
+        m_writer.Write(") + 0.5)");
+        return;
+    }
+
+    if (HasOutputs(functionCall))
+    {
+        // The outputs are written, so they can't be converted. There are overloads for all combinations.
+        m_writer.Write("dx_%s(", name);
+        OutputExpression(functionCall->argument, &function->argument->type);
+        m_writer.Write(", ");
+        OutputArgumentList(functionCall->argument->nextExpression, NULL);
+        m_writer.Write(")");
+        return;
+    }
+
     // In shader model 3, these ignore the sign.
     const char* const absoluteFunctions[] = {"rsqrt", "sqrt", "log", "log2", "log10"};
     for (const char* absoluteFunction : absoluteFunctions)
@@ -940,7 +983,7 @@ void HLSLGenerator::OutputFunctionCall(HLSLFunctionCall* functionCall)
     }
 
     // Replaced by the helper functions above.
-    const char* const replacedFunctions[] = {"normalize", "fmod", "atan2", "tanh", "acos", "asin", "frexp"};
+    const char* const replacedFunctions[] = {"normalize", "fmod", "atan2", "tanh", "acos", "asin"};
     bool isReplaced = false;
     for (const char* replacedFunction : replacedFunctions)
     {

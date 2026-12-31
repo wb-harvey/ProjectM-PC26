@@ -23,7 +23,9 @@ namespace M4
 // Also used by HLSLGenerator.
 bool IsFloatVectorOrScalar(const HLSLType& type);
 bool IsConstantValue(const HLSLExpression* expression);
+bool IsNonZeroConstant(HLSLTree* tree, HLSLExpression* expression);
 bool IsSimpleLValue(const HLSLExpression* expression);
+bool HasOutputs(const HLSLFunctionCall* functionCall);
 HLSLType GetComparedVectorType(const HLSLType& lhs, const HLSLType& rhs, HLSLBinaryOp op);
 
 class GLSLGenerator
@@ -193,6 +195,7 @@ private:
     char                m_oddPowFunction[64];
     char                m_vectorPowFunction[64];
     char                m_fmodFunction[64];
+    char                m_atan2Function[64];
 
     bool                m_error;
 

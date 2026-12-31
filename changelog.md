@@ -135,6 +135,19 @@ accepts, but projectM did not. All of them compile now:
   built-in one with the same name and parameters, and can also be named like a function of GLSL, such as `lessThan`.
 - New: `radians()`, `degrees()`, `trunc()`, and `tex2D()` and `tex3D()` with derivatives as the 3rd and 4th parameter.
 - `sampler a, b, c;` and samplers named by a `#define` are found.
+
+More shader code calculates as with the compiler of MilkDrop 2. The results were measured with it (`d3dx9_31.dll`), and
+follow the list at https://www.geisswerks.com/milkdrop2web/shader-compatibility.html:
+
+- `float1` is not the same as `float`: in functions like `pow(color, x)` or `dot(color, x)` with a `float1 x`, only the first
+  component of the other values counts. This changes the picture of 6 of the 9,655 Cream of the Crop presets, such as
+  "cope - digital sea".
+- Functions with vectors of different sizes use the components both have, such as `distance(float3, float2)`.
+- `round()` always rounds halves up: `round(0.5)` is 1 and `round(2.5)` is 3.
+- `modf()`, `frexp()` and `sincos()` can write to variables of another size. `modf()` with vectors did not compile in OpenGL.
+- A division by "-0" has the opposite sign of a division by 0.
+- OpenGL only: `*` with two matrices multiplies the single components, a number added to a matrix is added to all of them,
+  and `atan2(0, 0)` is 0.
 - Structures can be set from a function or variable: `Ray ray = GetRay(uv);`
 - Arrays without a size, and with braces around each value: `static float2 ofs[] = {{0,0},{1,0}};`
 - `v == 0 ? 1 : v` with a vector, and `(z <= 0).x`.
