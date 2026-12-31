@@ -106,9 +106,9 @@ void CustomShape::Draw(float opacity)
     float imageAspectYValue{0.0f};
     const float* imageAspectY{nullptr};
 
-    // Need to use +/- 1.0 here instead of 2.0 used in Milkdrop to achieve the same rendering result.
-    const auto incrementX = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
-    const auto incrementY = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
+    // One pixel to the right and one down, as in Milkdrop.
+    const auto incrementX = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
+    const auto incrementY = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
 
     // If thick outline is used, the border is drawn four times with slight offsets
     // (top left, top right, bottom right, bottom left).

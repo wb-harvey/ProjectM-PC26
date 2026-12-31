@@ -181,8 +181,9 @@ void Waveform::DrawVertices(const PerFrameContext& presetPerFrameContext, Vertex
         // Always draw "thick" dots.
         const auto iterations = thick || useDots ? 4 : 1;
 
+        // One pixel to the right and one down. The positions of this waveform point up.
         const auto incrementX = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
-        const auto incrementY = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
+        const auto incrementY = -2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
 
         m_waveMesh.SetRenderPrimitiveType(useDots
                                               ? Renderer::Mesh::PrimitiveType::Points

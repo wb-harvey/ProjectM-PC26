@@ -248,9 +248,9 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
 
     auto iterations = (m_drawThick && !m_useDots) ? 4 : 1;
 
-    // Need to use +/- 1.0 here instead of 2.0 used in Milkdrop to achieve the same rendering result.
-    auto incrementX = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
-    auto incrementY = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
+    // One pixel to the right and one down, as in Milkdrop.
+    auto incrementX = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
+    auto incrementY = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
 
     size_t smoothedVertexCount = m_mesh.Indices().Size();
 
