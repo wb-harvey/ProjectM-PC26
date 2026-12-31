@@ -85,14 +85,30 @@ void PCM::UpdateFrameAudioData(double secondsSinceLastFrame, uint32_t frame)
     UpdateSpectrum(m_waveformL, m_spectrumL);
     UpdateSpectrum(m_waveformR, m_spectrumR);
 
+    // The mix has to be made before the channels are aligned, as each of them is shifted by a different distance.
+    bool const leftChannelLevels = m_leftChannelLevels;
+    WaveformBuffer mixedWaveform{};
+    if (!leftChannelLevels)
+    {
+        for (size_t sample = 0; sample < AudioBufferSamples; sample++)
+        {
+            mixedWaveform[sample] = 0.5f * (m_waveformL[sample] + m_waveformR[sample]);
+        }
+    }
+
     // 3. Align waveforms
     m_alignL.Align(m_waveformL);
     m_alignR.Align(m_waveformR);
 
-    // 4. Update beat detection values. As in MilkDrop, they come from the aligned waveform of the left channel. Many
-    // presets add these values up over time, so small differences would change the whole picture.
+    // 4. Update beat detection values. They come from the aligned mix of both channels, as in MilkDrop 2 Web, or from the
+    // aligned left channel, as in MilkDrop for Windows. Many presets add these values up over time, so small differences
+    // would change the whole picture.
+    if (!leftChannelLevels)
+    {
+        m_alignMix.Align(mixedWaveform);
+    }
     SpectrumBuffer levelSpectrum{};
-    UpdateLevelSpectrum(m_waveformL, levelSpectrum);
+    UpdateLevelSpectrum(leftChannelLevels ? m_waveformL : mixedWaveform, levelSpectrum);
     m_bass.Update(levelSpectrum, secondsSinceLastFrame, frame);
     m_middles.Update(levelSpectrum, secondsSinceLastFrame, frame);
     m_treble.Update(levelSpectrum, secondsSinceLastFrame, frame);
@@ -100,6 +116,16 @@ void PCM::UpdateFrameAudioData(double secondsSinceLastFrame, uint32_t frame)
     UpdateNormalizedSpectrum(secondsSinceLastFrame);
     m_beatDetector.Update(m_historyL, m_historyR, m_historyStart, secondsSinceLastFrame, m_averageLoudness);
     m_secondsSinceLastFrame = static_cast<float>(secondsSinceLastFrame);
+}
+
+void PCM::SetLeftChannelLevels(bool enabled)
+{
+    m_leftChannelLevels = enabled;
+}
+
+auto PCM::LeftChannelLevels() const -> bool
+{
+    return m_leftChannelLevels;
 }
 
 auto PCM::GetFrameAudioData() const -> FrameAudioData

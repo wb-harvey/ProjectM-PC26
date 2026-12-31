@@ -48,11 +48,42 @@ TEST(PCM, RecoversFromInvalidSamples)
     }
 }
 
-TEST(PCM, LevelsUseLeftChannelOnly)
+TEST(PCM, LevelsUseBothChannels)
+{
+    // Sound in one channel is enough. The third sound is the same in both channels, but upside down in one: the mix is silent.
+    for (int const test : {0, 1, 2})
+    {
+        libprojectM::Audio::PCM pcm;
+        EXPECT_FALSE(pcm.LeftChannelLevels());
+        std::vector<float> sound(1470, 0.0f);
+        for (size_t i = 0; i < 735; i++)
+        {
+            float const sample = 0.5f * std::sin(static_cast<float>(i) * 0.02f);
+            sound[i * 2] = test == 1 ? 0.0f : sample;
+            sound[i * 2 + 1] = test == 0 ? 0.0f : test == 1 ? sample : -sample;
+        }
+        pcm.Add(sound.data(), 2, 735);
+        pcm.UpdateFrameAudioData(1.0 / 60.0, 0);
+
+        auto const data = pcm.GetFrameAudioData();
+        if (test == 2)
+        {
+            EXPECT_FLOAT_EQ(data.bass, 1.0f);
+        }
+        else
+        {
+            EXPECT_GT(data.bass, 10.0f) << "channel " << test;
+        }
+    }
+}
+
+TEST(PCM, LevelsUseLeftChannelOnlyIfSelected)
 {
     for (int const channel : {0, 1})
     {
         libprojectM::Audio::PCM pcm;
+        pcm.SetLeftChannelLevels(true);
+        EXPECT_TRUE(pcm.LeftChannelLevels());
         std::vector<float> sound(1470, 0.0f);
         for (size_t i = 0; i < 735; i++)
         {
@@ -84,6 +115,7 @@ TEST(PCM, LevelsUseAlignedWaveform)
     double const rate = std::sqrt(0.9); // 60 frames per second, less than 50 frames drawn.
 
     PCM pcm;
+    pcm.SetLeftChannelLevels(true);
     double average[3]{};
     size_t position{0};
     for (uint32_t frame = 0; frame < 12; frame++)

@@ -98,6 +98,28 @@ PROJECTM_EXPORT void projectm_pcm_add_int16(projectm_handle instance, const int1
 PROJECTM_EXPORT void projectm_pcm_add_uint8(projectm_handle instance, const uint8_t* samples,
                                             unsigned int count, projectm_channels channels);
 
+/**
+ * @brief Selects which channels the bass, mid and treb values are calculated from.
+ *
+ * By default, both channels are mixed first, as in MilkDrop 2 Web. MilkDrop for Windows only uses the left channel. Many
+ * presets add these values up over time, so their pictures can only be compared if both programs use the same channels.
+ *
+ * Waveforms are not affected by this setting. It is meant for tests and stays in effect if another preset is loaded.
+ *
+ * @param instance The projectM instance handle.
+ * @param enabled True to use the left channel only, false to use the mix of both channels (the default).
+ * @since ProjectM-PC26 4.8.11
+ */
+PROJECTM_EXPORT void projectm_set_left_channel_levels(projectm_handle instance, bool enabled);
+
+/**
+ * @brief Returns which channels the bass, mid and treb values are calculated from.
+ * @param instance The projectM instance handle.
+ * @return True if only the left channel is used, false if the mix of both channels is used.
+ * @since ProjectM-PC26 4.8.11
+ */
+PROJECTM_EXPORT bool projectm_get_left_channel_levels(projectm_handle instance);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

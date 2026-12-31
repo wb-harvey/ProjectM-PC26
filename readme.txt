@@ -103,7 +103,9 @@ WHAT IS THE SAME
 ----------------
 
 - The programming interface. The public headers are those of the original
-  projectM, with one function added (projectm_set_mouse_state). All functions of
+  projectM, with some functions added, such as projectm_set_mouse_state for the
+  mouse and projectm_set_left_channel_levels for comparisons with MilkDrop,
+  which takes bass, mid and treb from the left channel only. All functions of
   4.1.8 are still there, and the library is still named projectM-4.dll, so a
   program that uses 4.1.8 can use this library in its place. Only the version number the library
   reports is different: 4.8.11. It is the fork's own number, not a version of

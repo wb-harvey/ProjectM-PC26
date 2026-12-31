@@ -19,9 +19,10 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
   sprites, touch waveforms, an own clock, a clean start of each preset, messages through a log callback, and loading
   textures and playlist items through the application. No function was removed.
 - Shaders used by all presets are compiled once and shared.
-- `bass`, `mid` and `treb` are calculated as in MilkDrop: from the left channel, after its waveform was lined up with the
-  previous frame, and from all 576 samples instead of 480. The original projectM uses both channels. Presets which add
-  these values up over time looked very different. Sound in the right channel only doesn't change them anymore.
+- `bass`, `mid` and `treb` are calculated as in MilkDrop: after the waveform was lined up with the previous frame, and from
+  all 576 samples instead of 480. Presets which add these values up over time looked very different. Both channels are
+  mixed first, as in MilkDrop 2 Web. MilkDrop for Windows uses the left channel only: the new function
+  `projectm_set_left_channel_levels()` selects this, to compare presets with it.
 - The spectrum drawn by waveforms uses all 576 samples, as in MilkDrop.
 - The blur textures and the composite shader read the finished image of the previous frame with the new motion vectors, as
   in MilkDrop. Before, both read the new image, and the motion vectors were too weak.

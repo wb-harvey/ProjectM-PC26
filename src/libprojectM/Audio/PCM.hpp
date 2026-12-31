@@ -73,6 +73,18 @@ public:
      */
     auto GetFrameAudioData() const -> FrameAudioData;
 
+    /**
+     * @brief Selects which channels the bass, middles and treble values are calculated from.
+     * @param enabled true to use the left channel only, false to use the mix of both channels (the default).
+     */
+    void SetLeftChannelLevels(bool enabled);
+
+    /**
+     * @brief Returns which channels the bass, middles and treble values are calculated from.
+     * @return true if only the left channel is used, false if the mix of both channels is used.
+     */
+    auto LeftChannelLevels() const -> bool;
+
 private:
     template<
         int signalAmplitude,
@@ -130,6 +142,9 @@ private:
     // Alignment data
     WaveformAligner m_alignL; //!< Left-channel waveform alignment.
     WaveformAligner m_alignR; //!< Left-channel waveform alignment.
+    WaveformAligner m_alignMix; //!< Alignment of the mix of both channels, used for the bass, middles and treble values.
+
+    std::atomic<bool> m_leftChannelLevels{false}; //!< If true, the bass, middles and treble values come from the left channel only.
 
     BeatDetector m_beatDetector;         //!< Finds the tempo, hits, frequency bands and the voice.
     float m_secondsSinceLastFrame{0.0f}; //!< Duration of the last frame.
