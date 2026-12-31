@@ -429,6 +429,11 @@ public:
     virtual void SetLineWidth(float width) = 0;
 
     /**
+     * @brief Sets the size of points in pixels. In OpenGL, the vertex shader sets it instead.
+     */
+    virtual void SetPointSize(int size) = 0;
+
+    /**
      * @brief Returns the smallest and largest possible width of lines that aren't smooth.
      */
     virtual auto LineWidthRange() -> std::pair<float, float> = 0;

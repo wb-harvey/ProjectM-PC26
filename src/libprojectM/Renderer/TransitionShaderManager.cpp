@@ -9,18 +9,13 @@ namespace Renderer {
 TransitionShaderManager::TransitionShaderManager()
     : m_mersenneTwister(m_randomDevice())
 {
-    // There are no transitions for Direct3D 11 yet.
-    if (Graphics::Get().Language() == ShaderLanguage::HLSL)
-    {
-        return;
-    }
-
-    m_transitionShaders = {CompileTransitionShader(kTransitionShaderBuiltInCircleGlsl330),
-                           CompileTransitionShader(kTransitionShaderBuiltInPlasmaGlsl330),
-                           CompileTransitionShader(kTransitionShaderBuiltInSimpleBlendGlsl330),
-                           CompileTransitionShader(kTransitionShaderBuiltInSweepGlsl330),
-                           CompileTransitionShader(kTransitionShaderBuiltInWarpGlsl330),
-                           CompileTransitionShader(kTransitionShaderBuiltInZoomBlurGlsl330)};
+    bool const isHlsl = Graphics::Get().Language() == ShaderLanguage::HLSL;
+    m_transitionShaders = {CompileTransitionShader(isHlsl ? kTransitionShaderBuiltInCircleHlsl50 : kTransitionShaderBuiltInCircleGlsl330),
+                           CompileTransitionShader(isHlsl ? kTransitionShaderBuiltInPlasmaHlsl50 : kTransitionShaderBuiltInPlasmaGlsl330),
+                           CompileTransitionShader(isHlsl ? kTransitionShaderBuiltInSimpleBlendHlsl50 : kTransitionShaderBuiltInSimpleBlendGlsl330),
+                           CompileTransitionShader(isHlsl ? kTransitionShaderBuiltInSweepHlsl50 : kTransitionShaderBuiltInSweepGlsl330),
+                           CompileTransitionShader(isHlsl ? kTransitionShaderBuiltInWarpHlsl50 : kTransitionShaderBuiltInWarpGlsl330),
+                           CompileTransitionShader(isHlsl ? kTransitionShaderBuiltInZoomBlurHlsl50 : kTransitionShaderBuiltInZoomBlurGlsl330)};
 }
 
 auto TransitionShaderManager::RandomTransition() -> std::shared_ptr<Shader>
@@ -35,17 +30,20 @@ auto TransitionShaderManager::RandomTransition() -> std::shared_ptr<Shader>
 
 auto TransitionShaderManager::CompileTransitionShader(const std::string& shaderBodyCode) -> std::shared_ptr<Shader>
 {
-    std::string fragmentShaderSource(Shader::VersionHeaderWithDefaultPrecision());
-    fragmentShaderSource.append(kTransitionShaderHeaderGlsl330);
+    bool const isHlsl = Graphics::Get().Language() == ShaderLanguage::HLSL;
+
+    std::string const versionHeader(isHlsl ? "" : Shader::VersionHeaderWithDefaultPrecision());
+    std::string fragmentShaderSource(versionHeader);
+    fragmentShaderSource.append(isHlsl ? kTransitionShaderHeaderHlsl50 : kTransitionShaderHeaderGlsl330);
     fragmentShaderSource.append("\n");
     fragmentShaderSource.append(shaderBodyCode);
     fragmentShaderSource.append("\n");
-    fragmentShaderSource.append(kTransitionShaderMainGlsl330);
+    fragmentShaderSource.append(isHlsl ? kTransitionShaderMainHlsl50 : kTransitionShaderMainGlsl330);
 
     try
     {
         auto transitionShader = std::make_shared<Shader>();
-        transitionShader->CompileProgram(Shader::VersionHeaderWithDefaultPrecision() + kTransitionVertexShaderGlsl330, fragmentShaderSource);
+        transitionShader->CompileProgram(versionHeader + (isHlsl ? kTransitionVertexShaderHlsl50 : kTransitionVertexShaderGlsl330), fragmentShaderSource);
         return transitionShader;
     }
     catch (const ShaderException&)

@@ -23,6 +23,7 @@ set(HLSL_SHADER_FILES
         Shaders/PresetMotionVectorsVertexShaderHlsl50.vert
         Shaders/PresetWarpFragmentShaderHlsl50.frag
         Shaders/PresetWarpVertexShaderHlsl50.vert
+        Shaders/SpriteFragmentShaderHlsl50.frag
         Shaders/TexturedDrawFragmentShaderHlsl50.frag
         Shaders/TexturedDrawVertexShaderHlsl50.vert
         Shaders/UntexturedDrawFragmentShaderHlsl50.frag

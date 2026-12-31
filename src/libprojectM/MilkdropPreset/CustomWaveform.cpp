@@ -192,7 +192,8 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
     auto shader = m_presetState.untexturedShader.lock();
     shader->Bind();
     shader->SetUniformMat4x4("vertex_transformation", m_presetState.pixelAlignedProjection);
-    shader->SetUniformFloat("vertex_point_size", (m_drawThick && m_useDots) ? 2.0f : 1.0f);
+    int const pointSize = (m_drawThick && m_useDots) ? 2 : 1;
+    shader->SetUniformFloat("vertex_point_size", static_cast<float>(pointSize));
 
     if (isSmooth)
     {
@@ -264,7 +265,9 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext, float op
         }
 
         m_mesh.Update();
+        Renderer::Graphics::Get().SetPointSize(pointSize);
         m_mesh.Draw();
+        Renderer::Graphics::Get().SetPointSize(1);
 
         if (!m_useDots)
         {

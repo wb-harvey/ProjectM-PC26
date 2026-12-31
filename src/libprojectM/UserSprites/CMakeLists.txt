@@ -1,6 +1,10 @@
 set(SPRITE_SHADER_FILES
         Shaders/MilkdropSpriteFragmentGlsl330.frag
         Shaders/MilkdropSpriteVertexGlsl330.vert
+
+        # The same shaders for Direct3D 11
+        Shaders/MilkdropSpriteFragmentHlsl50.frag
+        Shaders/MilkdropSpriteVertexHlsl50.vert
         )
 
 include(GenerateShaderResources)

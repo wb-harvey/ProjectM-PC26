@@ -47,11 +47,17 @@ void MilkdropSprite::Init(const std::string& spriteData, const Renderer::RenderC
     auto spriteShader = renderContext.shaderCache->Get("milkdrop_user_sprite");
     if (!spriteShader)
     {
-        constexpr auto versionHeader = Renderer::Shader::VersionHeaderWithDefaultPrecision();
-
         spriteShader = std::make_shared<Renderer::Shader>();
-        spriteShader->CompileProgram(versionHeader + kMilkdropSpriteVertexGlsl330,
-                                     versionHeader + kMilkdropSpriteFragmentGlsl330);
+        if (Renderer::Graphics::Get().Language() == Renderer::ShaderLanguage::HLSL)
+        {
+            spriteShader->CompileProgram(kMilkdropSpriteVertexHlsl50, kMilkdropSpriteFragmentHlsl50);
+        }
+        else
+        {
+            constexpr auto versionHeader = Renderer::Shader::VersionHeaderWithDefaultPrecision();
+            spriteShader->CompileProgram(versionHeader + kMilkdropSpriteVertexGlsl330,
+                                         versionHeader + kMilkdropSpriteFragmentGlsl330);
+        }
         renderContext.shaderCache->Insert("milkdrop_user_sprite", spriteShader);
     }
 

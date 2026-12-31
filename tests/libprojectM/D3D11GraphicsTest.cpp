@@ -17,14 +17,18 @@
 #include <Renderer/ShaderCache.hpp>
 #include <Renderer/Texture.hpp>
 #include <Renderer/TouchRenderer.hpp>
+#include <Renderer/TransitionShaderManager.hpp>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <functional>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -662,6 +666,30 @@ TEST_F(D3D11GraphicsTest, Shapes)
     EXPECT_EQ(count(Mesh::PrimitiveType::LineLoop, {{0.0f, 0.0f}}), 0);
 }
 
+TEST_F(D3D11GraphicsTest, PointSizes)
+{
+    for (int size = 1; size <= 4; size++)
+    {
+        m_graphics->SetPointSize(size);
+        m_graphics->Clear(0.0f, 0.0f, 0.0f, 1.0f);
+        m_graphics->SetBlending(true);
+        m_graphics->SetBlendFunction(BlendFunction::One, BlendFunction::One);
+        DrawShape(Mesh::PrimitiveType::Points, {{0.03f, 0.04f}}, {0.4f, 0.4f, 0.4f, 1.0f});
+        m_graphics->SetBlending(false);
+        m_graphics->SetPointSize(1);
+
+        // Each pixel is only drawn once.
+        auto const pixels = Read();
+        EXPECT_EQ(CountNotBlack(pixels), size * size);
+        EXPECT_TRUE(Near(At(pixels, Width / 2, Height / 2 - 1), {{102, 102, 102, 255}}));
+    }
+
+    m_graphics->SetPointSize(0);
+    m_graphics->Clear(0.0f, 0.0f, 0.0f, 1.0f);
+    DrawShape(Mesh::PrimitiveType::Points, {{0.03f, 0.04f}}, {1.0f, 1.0f, 1.0f, 1.0f});
+    EXPECT_EQ(CountNotBlack(Read()), 1);
+}
+
 TEST_F(D3D11GraphicsTest, DrawsPartOfTheVertices)
 {
     DrawRectangle(0.0f, 0.0f, 0.0f, 0.0f, {}); // Creates the shader
@@ -1027,4 +1055,143 @@ TEST_F(D3D11GraphicsTest, DrawsPresets)
                                         "comp_1=`shader_body\ncomp_2=`{\ncomp_3=`ret = GetBlur3(uv);\ncomp_4=`}\n",
                               4);
     EXPECT_TRUE(Near(At(blurred, Width / 2, Height / 2), {{51, 102, 153, 255}}, 12));
+}
+
+TEST_F(D3D11GraphicsTest, Transitions)
+{
+    uint8_t const red[4] = {255, 0, 0, 255};
+    uint8_t const blue[4] = {0, 0, 255, 255};
+    Texture const oldImage("old", red, TextureType::Texture2D, 1, 1, 0, ColorFormat::RGBA8, false);
+    Texture const newImage("new", blue, TextureType::Texture2D, 1, 1, 0, ColorFormat::RGBA8, false);
+    oldImage.Bind(0, std::make_shared<Sampler>(TextureWrap::ClampToEdge, TextureFilter::Linear));
+    newImage.Bind(1, std::make_shared<Sampler>(TextureWrap::ClampToEdge, TextureFilter::Linear));
+
+    Mesh mesh(VertexBufferUsage::StaticDraw);
+    mesh.SetRenderPrimitiveType(Mesh::PrimitiveType::TriangleStrip);
+    mesh.Vertices().Set({{-1.0f, 1.0f}, {1.0f, 1.0f}, {-1.0f, -1.0f}, {1.0f, -1.0f}});
+    mesh.Update();
+
+    TransitionShaderManager manager;
+    std::set<std::shared_ptr<Shader>> shaders;
+    for (int index = 0; index < 500; index++)
+    {
+        shaders.insert(manager.RandomTransition());
+    }
+    EXPECT_EQ(shaders.size(), 6u);
+
+    for (auto const& shader : shaders)
+    {
+        ASSERT_NE(shader, nullptr);
+
+        // Returns the average amount of the new image.
+        auto const draw = [&](float progress) {
+            shader->Bind();
+            shader->SetUniformFloat3("iResolution", {Width, Height, 0.0f});
+            shader->SetUniformFloat4("durationParams", {progress, progress, progress, 1.0f});
+            shader->SetUniformInt4("iRandStatic", {34567, -6789, 90, 12});
+            shader->SetUniformInt("iChannel0", 0);
+            shader->SetUniformInt("iChannel1", 1);
+            mesh.Draw();
+            Shader::Unbind();
+
+            float sum{0.0f};
+            for (auto const& pixel : Read())
+            {
+                EXPECT_NEAR(pixel[0] + pixel[2], 255, 2);
+                EXPECT_EQ(pixel[1], 0);
+                EXPECT_EQ(pixel[3], 255);
+                sum += static_cast<float>(pixel[2]) / 255.0f;
+            }
+            return sum / (Width * Height);
+        };
+        EXPECT_LT(draw(0.0f), 0.05f);
+        float const middle = draw(0.5f);
+        EXPECT_GT(middle, 0.1f);
+        EXPECT_LT(middle, 0.95f);
+        EXPECT_GT(draw(1.0f), 0.95f);
+    }
+
+    oldImage.Unbind(0);
+    newImage.Unbind(1);
+    Sampler::Unbind(0);
+    Sampler::Unbind(1);
+}
+
+TEST_F(D3D11GraphicsTest, DrawsTransitionsAndSprites)
+{
+    // An orange image, 2 x 2 pixels
+    std::string const folder = ::testing::TempDir() + "projectm_test_sprites_" + std::to_string(GetCurrentProcessId());
+    std::string const path = folder + "/projectm_test_sprite.tga";
+    CreateDirectoryA(folder.c_str(), nullptr);
+    {
+        std::ofstream file(path, std::ios::binary);
+        char const header[18] = {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 24, 0};
+        file.write(header, sizeof(header));
+        for (int pixel = 0; pixel < 4; pixel++)
+        {
+            file.write("\x00\x66\xff", 3);
+        }
+    }
+
+    auto const load = [](ProjectM& projectM, const std::string& settings, const std::string& color, bool smooth) {
+        std::istringstream stream("MILKDROP_PRESET_VERSION=201\nPSVERSION=2\nPSVERSION_WARP=2\nPSVERSION_COMP=2\n[preset00]\n"
+                                  "fWaveAlpha=0\nper_frame_1=wave_a=0;\n" +
+                                  settings + "warp_1=`shader_body\nwarp_2=`{\nwarp_3=`ret = " + color +
+                                  ";\nwarp_4=`}\ncomp_1=`shader_body\ncomp_2=`{\ncomp_3=`ret = tex2D(sampler_main, uv).xyz;\ncomp_4=`}\n");
+        projectM.LoadPresetData(stream, smooth);
+    };
+
+    {
+        ProjectM projectM;
+        projectM.SetWindowSize(Width, Height);
+        projectM.SetPresetLocked(true);
+        projectM.SetTexturePaths({folder});
+        projectM.SetSoftCutDuration(1.0);
+        double time{1.0};
+        auto const draw = [&](double seconds) {
+            time += seconds;
+            projectM.SetFrameTime(time);
+            projectM.RenderFrame();
+            return Read();
+        };
+
+        // From red to blue
+        load(projectM, "", "float3(1, 0, 0)", false);
+        draw(0.1);
+        EXPECT_TRUE(Near(At(draw(0.1), 9, 9), {{255, 0, 0, 255}}));
+        load(projectM, "", "float3(0, 0, 1)", true);
+        draw(0.1);
+        int mixed{0};
+        for (auto const& pixel : draw(0.4))
+        {
+            mixed += pixel[2] > 10 ? 1 : 0;
+        }
+        EXPECT_GT(mixed, 0);
+        draw(1.0);
+        EXPECT_TRUE(Near(At(draw(0.1), 9, 9), {{0, 0, 255, 255}}));
+
+        // A sprite of the application
+        auto const id = projectM.AddUserSprite("milkdrop", "[img00]\nimg=projectm_test_sprite\ninit_1=blendmode=0;burn=0;sx=0.5;sy=0.5;\n");
+        EXPECT_NE(id, 0u);
+        auto const pixels = draw(0.1);
+        EXPECT_TRUE(Near(At(pixels, Width / 2, Height / 2), {{255, 102, 0, 255}}));
+        EXPECT_TRUE(Near(At(pixels, 1, 1), {{0, 0, 255, 255}}));
+        projectM.DestroyAllUserSprites();
+
+        // Sprites of presets, with a color for each blend mode
+        std::vector<Pixel> const expected{{{255, 102, 0, 255}}, {{255, 102, 0, 255}}, {{255, 153, 51, 255}}, {{255, 71, 51, 255}},
+                                          {{255, 102, 0, 255}}, {{51, 20, 0, 255}}, {{0, 31, 51, 255}}, {{0, 153, 255, 255}},
+                                          {{0, 0, 0, 255}}, {{51, 46, 26, 255}}, {{255, 255, 51, 255}}};
+        for (size_t mode = 0; mode < expected.size(); mode++)
+        {
+            load(projectM, "SpriteName=projectm_test_sprite.tga\nSpriteLayer=1\nSpriteBurn=0\nSpriteAlpha=1\nSpriteSX=-0.5\nSpriteSY=-0.5\nSpriteBlend=" + std::to_string(mode) + "\n",
+                 "0.2", false);
+            draw(0.1);
+            auto const image = draw(0.1);
+            EXPECT_TRUE(Near(At(image, Width / 2, Height / 2), expected[mode], 2)) << "Blend mode " << mode;
+            EXPECT_TRUE(Near(At(image, 1, 1), {{51, 51, 51, 255}})) << "Blend mode " << mode;
+        }
+    }
+    std::remove(path.c_str());
+    RemoveDirectoryA(folder.c_str());
 }

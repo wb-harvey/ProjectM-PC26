@@ -76,6 +76,7 @@ public:
                           BlendFunction sourceAlpha, BlendFunction destinationAlpha) override;
     void SetLineSmoothing(bool enable) override;
     void SetLineWidth(float width) override;
+    void SetPointSize(int size) override;
     auto LineWidthRange() -> std::pair<float, float> override;
     void DrawIndexed(PrimitiveType type, size_t count) override;
     void Draw(PrimitiveType type, uint32_t first, uint32_t count) override;

@@ -8,6 +8,17 @@ set(TRANSITION_SHADER_FILES
         TransitionShaders/TransitionVertexShaderGlsl330.vert
         TransitionShaders/TransitionShaderHeaderGlsl330.frag
         TransitionShaders/TransitionShaderMainGlsl330.frag
+
+        # The same shaders for Direct3D 11
+        TransitionShaders/TransitionShaderBuiltInCircleHlsl50.frag
+        TransitionShaders/TransitionShaderBuiltInPlasmaHlsl50.frag
+        TransitionShaders/TransitionShaderBuiltInSimpleBlendHlsl50.frag
+        TransitionShaders/TransitionShaderBuiltInSweepHlsl50.frag
+        TransitionShaders/TransitionShaderBuiltInWarpHlsl50.frag
+        TransitionShaders/TransitionShaderBuiltInZoomBlurHlsl50.frag
+        TransitionShaders/TransitionVertexShaderHlsl50.vert
+        TransitionShaders/TransitionShaderHeaderHlsl50.frag
+        TransitionShaders/TransitionShaderMainHlsl50.frag
         )
 
 include(GenerateShaderResources)

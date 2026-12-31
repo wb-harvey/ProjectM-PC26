@@ -1492,6 +1492,11 @@ void D3D11Graphics::SetLineWidth(float width)
     static_cast<void>(width);
 }
 
+void D3D11Graphics::SetPointSize(int size)
+{
+    m_pointSize = std::max(size, 1);
+}
+
 auto D3D11Graphics::LineWidthRange() -> std::pair<float, float>
 {
     return {1.0f, 1.0f};
@@ -1860,15 +1865,6 @@ void D3D11Graphics::DrawShapes(PrimitiveType type, const uint32_t* indices, uint
 
     m_context->IASetPrimitiveTopology(topology);
 
-    if (type == PrimitiveType::Points)
-    {
-        // Between two pixels, a point belongs to the left one in Direct3D and to the right one in OpenGL. Thick lines are
-        // moved by half a pixel, so this happens often. Move the points by the smallest distance Direct3D knows.
-        auto viewport = m_viewport;
-        viewport.TopLeftX += 1.0f / 256.0f;
-        m_context->RSSetViewports(1, &viewport);
-    }
-
     // Direct3D has no line loops and triangle fans.
     if (type == PrimitiveType::LineLoop || type == PrimitiveType::TriangleFan)
     {
@@ -1911,11 +1907,40 @@ void D3D11Graphics::DrawShapes(PrimitiveType type, const uint32_t* indices, uint
     if (indexBuffer != nullptr)
     {
         m_context->IASetIndexBuffer(indexBuffer, DXGI_FORMAT_R32_UINT, 0);
-        m_context->DrawIndexed(static_cast<UINT>(count), 0, 0);
     }
-    else
+
+    auto const draw = [&]() {
+        if (indexBuffer != nullptr)
+        {
+            m_context->DrawIndexed(static_cast<UINT>(count), 0, 0);
+        }
+        else
+        {
+            m_context->Draw(static_cast<UINT>(count), first);
+        }
+    };
+
+    if (type != PrimitiveType::Points)
     {
-        m_context->Draw(static_cast<UINT>(count), first);
+        draw();
+        return;
+    }
+
+    // Points always cover one pixel, so larger ones are drawn once for each of their pixels.
+    //
+    // Between two pixels, a point belongs to the left one in Direct3D and to the right one in OpenGL. Thick lines are
+    // moved by half a pixel, so this happens often. Move the points by the smallest distance Direct3D knows.
+    float const start = static_cast<float>(1 - m_pointSize) * 0.5f;
+    for (int y = 0; y < m_pointSize; y++)
+    {
+        for (int x = 0; x < m_pointSize; x++)
+        {
+            auto viewport = m_viewport;
+            viewport.TopLeftX += start + static_cast<float>(x) + 1.0f / 256.0f;
+            viewport.TopLeftY += start + static_cast<float>(y);
+            m_context->RSSetViewports(1, &viewport);
+            draw();
+        }
     }
 }
 
