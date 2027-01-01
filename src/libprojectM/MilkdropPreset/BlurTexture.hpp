@@ -67,6 +67,14 @@ public:
     void SetRequiredBlurLevel(BlurLevel level);
 
     /**
+     * @brief Returns whether a shader of the preset uses a blur texture.
+     */
+    auto IsUsed() const -> bool
+    {
+        return m_blurLevel != BlurLevel::None;
+    }
+
+    /**
      * @brief Sets the format of the image the blur textures are created from.
      * The blur textures are created with the same number of bits per color channel on the next update.
      * @param colorFormat The format of the main image.

@@ -84,6 +84,14 @@ void main() {
     u += halfPixel.x + texelOffset.x;
     v += halfPixel.y + texelOffset.y;
 
+    // Without motion, both positions have to be exactly the same. Presets use the direction of the motion, which would
+    // otherwise come from the rounding error.
+    if (abs(u - uv_original.x) < 0.000001 && abs(v - uv_original.y) < 0.000001)
+    {
+        u = uv_original.x;
+        v = uv_original.y;
+    }
+
     float alpha = 1.0;
     if (useBlendVertices != 0)
     {

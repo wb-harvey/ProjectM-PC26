@@ -314,11 +314,11 @@ void DoublePreset::DrawShapesAndWaves()
 
     for (auto& shape : m_second->m_customShapes)
     {
-        shape->Draw(progress);
+        shape->Draw(m_second->RepeatShapeTexture(), progress);
     }
     for (auto& shape : m_first->m_customShapes)
     {
-        shape->Draw(1.0f - progress);
+        shape->Draw(m_first->RepeatShapeTexture(), 1.0f - progress);
     }
     m_sprite.DrawLayer(spriteState, Sprite::Layer::AboveShapes);
 

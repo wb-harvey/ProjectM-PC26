@@ -119,6 +119,45 @@ void ExecuteModuloAssignment(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
 }
 
 /**
+ * @brief Divides two numbers.
+ *
+ * The expression library returns zero for all divisors close to zero. MilkDrop divides by them, and presets rely on it with
+ * quiet spectrum values. Results without a valid value are zero.
+ */
+auto Quotient(PRJM_EVAL_F value, PRJM_EVAL_F divisor) -> PRJM_EVAL_F
+{
+    auto const quotient = divisor != 0 ? value / divisor : 0;
+    return std::isfinite(quotient) ? quotient : 0;
+}
+
+/**
+ * @brief Replaces prjm_eval_func_div().
+ */
+void ExecuteDivision(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+{
+    PRJM_EVAL_F values[2]{};
+    PRJM_EVAL_F* value = &values[0];
+    PRJM_EVAL_F* divisor = &values[1];
+    node->args[0]->func(node->args[0], &value);
+    node->args[1]->func(node->args[1], &divisor);
+
+    **result = Quotient(*value, *divisor);
+}
+
+/**
+ * @brief Replaces prjm_eval_func_div_op().
+ */
+void ExecuteDivisionAssignment(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+{
+    PRJM_EVAL_F divisorValue{};
+    PRJM_EVAL_F* divisor = &divisorValue;
+    node->args[0]->func(node->args[0], result);
+    node->args[1]->func(node->args[1], &divisor);
+
+    **result = Quotient(**result, *divisor);
+}
+
+/**
  * @brief Evaluates the arguments of memset() and memcpy(), and counts the elements as loop iterations.
  * @return false if there are no iterations left.
  */
@@ -190,6 +229,14 @@ void ReplaceFunctions(projectm_eval_context* context)
         else if (function == prjm_eval_func_mod_op)
         {
             function = ExecuteModuloAssignment;
+        }
+        else if (function == prjm_eval_func_div)
+        {
+            function = ExecuteDivision;
+        }
+        else if (function == prjm_eval_func_div_op)
+        {
+            function = ExecuteDivisionAssignment;
         }
         else if (function == prjm_eval_func_memset)
         {

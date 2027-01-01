@@ -149,7 +149,7 @@ void MilkdropPreset::RenderFrame(const libprojectM::Audio::FrameAudioData& audio
     // Draw audio-data-related stuff
     for (auto& shape : m_customShapes)
     {
-        shape->Draw();
+        shape->Draw(RepeatShapeTexture());
     }
     m_sprite.DrawLayer(m_state, Sprite::Layer::AboveShapes);
     for (auto& wave : m_customWaveforms)
@@ -250,6 +250,13 @@ void MilkdropPreset::BindFramebuffer()
     {
         m_framebuffer.BindDraw(m_previousFrameBuffer);
     }
+}
+
+auto MilkdropPreset::RepeatShapeTexture() const -> bool
+{
+    // In MilkDrop, shapes inherit the setting of the last drawing step: the blur passes stretch the edge pixels, a warp
+    // shader repeats the image, and the built-in warp uses the "wrap" value.
+    return !m_state.blurTexture.IsUsed() && (m_perPixelMesh.HasWarpShader() || *m_perFrameContext.wrap > 0.5);
 }
 
 void MilkdropPreset::PerFrameUpdate()

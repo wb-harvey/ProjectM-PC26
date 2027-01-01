@@ -92,6 +92,11 @@ public:
 private:
     friend class DoublePreset; // Draws the parts of two presets in turn.
 
+    /**
+     * @brief Returns whether shapes repeat the main image outside of its borders. Otherwise, they stretch its edge pixels.
+     */
+    auto RepeatShapeTexture() const -> bool;
+
     void PerFrameUpdate();
 
     void Load(const std::string& pathname);

@@ -54,6 +54,21 @@ TEST(EquationCompiler, Modulo)
     EXPECT_DOUBLE_EQ(Evaluate("a = 1e300; a %= -1;"), 0.0);
 }
 
+TEST(EquationCompiler, Division)
+{
+    EXPECT_DOUBLE_EQ(Evaluate("a = 7 / 2;"), 3.5);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 9; a /= 4;"), 2.25);
+
+    // The expression library returned zero for these.
+    EXPECT_DOUBLE_EQ(Evaluate("b = 0.000003; a = 0.000006 / b;"), 2.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -0.000006; a /= 0.000003;"), -2.0);
+    EXPECT_NEAR(Evaluate("b = 0.0000001; a = pow(b, 1.81) / pow(b, 1.8);"), 0.8511, 0.0001);
+
+    EXPECT_DOUBLE_EQ(Evaluate("a = 5; b = 0; a = a / b;"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 5; a /= 0;"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = 1e-300; a = 1e300 / b;"), 0.0);
+}
+
 TEST(EquationCompiler, MemoryFunctions)
 {
     EXPECT_DOUBLE_EQ(Evaluate("memset(10, 5, 3); memcpy(20, 11, 2); a = megabuf(20) + megabuf(21) + megabuf(22);"), 10.0);

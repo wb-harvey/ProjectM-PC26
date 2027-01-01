@@ -41,6 +41,11 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 - The darkened edges of the blur textures start exactly at the first row and column, as in MilkDrop.
 - The `hue_shader` colors are cut down to whole steps of 1/255 and shifted by half a pixel, as in MilkDrop. Presets which
   multiply them strongly had shifted color fields.
+- Shapes with the main image stretch its edge pixels outside of the image in presets which use blur, or which have no warp
+  shader and turn `wrap` off, as in MilkDrop. Before, they always repeated the image.
+- Warp shaders get exactly the same position in `uv` and `uv_orig` where nothing moves. Before, presets which use the
+  direction of the motion got a random one there.
+- Dividing by very small numbers gives the same result as in MilkDrop. Before, it was 0 for all divisors below 0.00001.
 - The wobbling motion of the `warp` value is not upside down anymore. This changes most presets a little.
 - The `ang` value in warp shaders is not upside down anymore. It was already correct in composite shaders and in per-pixel
   code.

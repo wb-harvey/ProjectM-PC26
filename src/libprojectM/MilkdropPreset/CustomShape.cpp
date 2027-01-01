@@ -74,7 +74,7 @@ void CustomShape::CompileCodeAndRunInitExpressions()
     m_perFrameContext.CompilePerFrameCode(m_presetState.customShapePerFrameCode[m_index], *this);
 }
 
-void CustomShape::Draw(float opacity)
+void CustomShape::Draw(bool repeatTexture, float opacity)
 {
     static constexpr float pi = 3.141592653589793f;
 
@@ -174,7 +174,7 @@ void CustomShape::Draw(float opacity)
                 // No image set, or not found.
                 assert(!m_presetState.mainTexture.expired());
                 auto const mainTexture = m_presetState.mainTexture.lock();
-                mainTexture->SetSampling(Renderer::TextureWrap::Repeat, Renderer::TextureFilter::Linear);
+                mainTexture->SetSampling(repeatTexture ? Renderer::TextureWrap::Repeat : Renderer::TextureWrap::ClampToEdge, Renderer::TextureFilter::Linear);
                 mainTexture->Bind(0);
             }
         }

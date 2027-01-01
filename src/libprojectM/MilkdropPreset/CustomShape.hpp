@@ -41,8 +41,10 @@ public:
 
     /**
      * @brief Renders the shape.
+     * @param repeatTexture true to repeat the main image outside of its borders, false to stretch its edge pixels.
+     * @param opacity The opacity of the shape.
      */
-    void Draw(float opacity = 1.0f);
+    void Draw(bool repeatTexture, float opacity = 1.0f);
 
 private:
     Renderer::Mesh m_batchMesh; //!< Collects the fills of consecutive instances with identical state, drawn in one call.
