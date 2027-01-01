@@ -345,6 +345,22 @@ void ExecuteSquareRoot(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
 }
 
 /**
+ * @brief Replaces the functions for log(), log10(), asin() and acos().
+ *
+ * The expression library returns zero for values outside of their range, such as log(0) or asin(2). In MilkDrop, the result
+ * is infinite or NaN for the rest of the expression, so "a = 1 + log(0)" stores 0, not 1.
+ */
+template<PRJM_EVAL_F (*Function)(PRJM_EVAL_F)>
+void ExecuteFunction(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+{
+    PRJM_EVAL_F argumentValue{};
+    PRJM_EVAL_F* argument = &argumentValue;
+    node->args[0]->func(node->args[0], &argument);
+
+    **result = Function(*argument);
+}
+
+/**
  * @brief Evaluates the arguments of memset() and memcpy(), and counts the elements as loop iterations.
  * @return false if there are no iterations left.
  */
@@ -476,6 +492,22 @@ void ReplaceFunctions(projectm_eval_context* context)
         else if (function == prjm_eval_func_sqrt)
         {
             function = ExecuteSquareRoot;
+        }
+        else if (function == prjm_eval_func_log)
+        {
+            function = ExecuteFunction<std::log>;
+        }
+        else if (function == prjm_eval_func_log10)
+        {
+            function = ExecuteFunction<std::log10>;
+        }
+        else if (function == prjm_eval_func_asin)
+        {
+            function = ExecuteFunction<std::asin>;
+        }
+        else if (function == prjm_eval_func_acos)
+        {
+            function = ExecuteFunction<std::acos>;
         }
         else if (function == prjm_eval_func_memset)
         {

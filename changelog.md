@@ -48,6 +48,8 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 - Dividing by very small numbers gives the same result as in MilkDrop. Before, it was 0 for all divisors below 0.00001.
 - Dividing by zero in equations gives an infinite value, and `=` stores 0 for it, as in MilkDrop: `a = 1.5 - 0.2 / 0` is 0.
   Before, only the division was 0, and the result was 1.5. The same applies to negative powers of 0.
+- `log()`, `log10()`, `asin()` and `acos()` of a value outside of their range do the same: `a = 1 + log(0)` is 0, as in
+  MilkDrop. Before, only the function was 0, and the result was 1.
 - Too large results in equations stay at the largest possible number, as in MilkDrop. Before, they became infinite.
 - `+`, `-`, `*`, `/`, `sqr()` and `sqrt()` in equations calculate with 24 bits and cut off the rest, as in MilkDrop 2.
   Before, they used 53 bits, as MilkDrop 3.37 does. Presets which add up many small steps, such as lines moving slowly

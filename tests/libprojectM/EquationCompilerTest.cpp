@@ -109,6 +109,27 @@ TEST(EquationCompiler, DivisionByZero)
     EXPECT_NEAR(Evaluate("c = 0.000001; a = pow(c, -1);"), 1000000.0, 0.001);
 }
 
+TEST(EquationCompiler, FunctionsOutOfRange)
+{
+    EXPECT_NEAR(Evaluate("a = log(10);"), 2.302585093, 1e-9);
+    EXPECT_NEAR(Evaluate("a = log10(1000);"), 3.0, 1e-9);
+    EXPECT_NEAR(Evaluate("a = asin(1);"), 1.570796327, 1e-9);
+    EXPECT_NEAR(Evaluate("a = acos(-1);"), 3.141592654, 1e-9);
+
+    // The expression library returned zero, so all of these were 7. The result stays infinite or NaN until it is stored
+    // with "=".
+    EXPECT_DOUBLE_EQ(Evaluate("a = 7 + log(b);"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = -1; a = 7 + log(b);"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 7 + log10(b);"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = -1; a = 7 + log10(b);"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = 2; a = 7 + asin(b);"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = -2; a = 7 + acos(b);"), 0.0);
+
+    EXPECT_DOUBLE_EQ(Evaluate("a = max(log(b), -7);"), -7.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = max(log10(b), -7);"), -7.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 3 + 1 / log(b);"), 3.0);
+}
+
 TEST(EquationCompiler, LargeNumbers)
 {
     // Too large results are not infinite, so they are stored.
