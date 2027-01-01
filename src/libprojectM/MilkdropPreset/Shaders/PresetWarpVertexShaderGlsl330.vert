@@ -35,10 +35,16 @@ out vec4 frag_COLOR;
 out vec4 frag_TEXCOORD0;
 out vec2 frag_TEXCOORD1;
 
+// pow() only accepts positive values, but presets can use a negative zoom. Milkdrop calculated this without a shader.
+float Power(float base, float exponent) {
+    float result = pow(abs(base), exponent);
+    return base < 0.0 && fract(abs(exponent) * 0.5) == 0.5 ? -result : result;
+}
+
 void main() {
     gl_Position = vertex_transformation * vec4(pos, 0.0, 1.0);
 
-    float zoom2 = pow(zoom, pow(zoomExp, radius * 2.0 - 1.0));
+    float zoom2 = Power(zoom, Power(zoomExp, radius * 2.0 - 1.0));
     float zoom2Inverse = 1.0 / zoom2;
 
     // Initial texture coordinates, with built-in zoom factor

@@ -46,6 +46,8 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 - Warp shaders get exactly the same position in `uv` and `uv_orig` where nothing moves. Before, presets which use the
   direction of the motion got a random one there.
 - Dividing by very small numbers gives the same result as in MilkDrop. Before, it was 0 for all divisors below 0.00001.
+- OpenGL turns the picture at a negative `zoom`, as Direct3D 11 and MilkDrop do. Before, the direction was wrong.
+- Very large rotation angles give the same picture in OpenGL and Direct3D 11.
 - The wobbling motion of the `warp` value is not upside down anymore. This changes most presets a little.
 - The `ang` value in warp shaders is not upside down anymore. It was already correct in composite shaders and in per-pixel
   code.

@@ -16,6 +16,21 @@
 namespace libprojectM {
 namespace MilkdropPreset {
 
+namespace {
+
+/**
+ * @brief Returns the same angle between -pi and pi.
+ *
+ * Graphics cards calculate the sine and cosine of very large angles differently in OpenGL and Direct3D.
+ */
+auto ReduceAngle(double angle) -> float
+{
+    constexpr double FullTurn{6.283185307179586};
+    return static_cast<float>(std::remainder(static_cast<double>(static_cast<float>(angle)), FullTurn));
+}
+
+} // namespace
+
 PerPixelMesh::PerPixelMesh()
     : m_warpMesh(Renderer::VertexBufferUsage::StreamDraw)
 {
@@ -323,7 +338,7 @@ void PerPixelMesh::CalculateMesh(const PresetState& presetState, const PerFrameC
     // Cache some per-frame values as floats
     float zoom = static_cast<float>(*perFrameContext.zoom);
     float zoomExp = static_cast<float>(*perFrameContext.zoomexp);
-    float rot = static_cast<float>(*perFrameContext.rot);
+    float rot = ReduceAngle(*perFrameContext.rot);
     float warp = static_cast<float>(*perFrameContext.warp);
     float cx = static_cast<float>(*perFrameContext.cx);
     float cy = static_cast<float>(*perFrameContext.cy);
@@ -369,7 +384,7 @@ void PerPixelMesh::CalculateMesh(const PresetState& presetState, const PerFrameC
 
                 curZoomRotWarp.zoom = static_cast<float>(*perPixelContext.zoom);
                 curZoomRotWarp.zoomExp = static_cast<float>(*perPixelContext.zoomexp);
-                curZoomRotWarp.rot = static_cast<float>(*perPixelContext.rot);
+                curZoomRotWarp.rot = ReduceAngle(*perPixelContext.rot);
                 curZoomRotWarp.warp = static_cast<float>(*perPixelContext.warp);
                 curCenter = {static_cast<float>(*perPixelContext.cx),
                              static_cast<float>(*perPixelContext.cy)};
