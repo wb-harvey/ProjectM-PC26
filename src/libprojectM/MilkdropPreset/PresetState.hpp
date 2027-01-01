@@ -229,6 +229,13 @@ public:
      */
     void UpdatePixelAlignedProjections();
 
+    /**
+     * @brief Returns the translation which moves drawings to the Direct3D 9 pixel centers.
+     * @param viewportWidth The width of the image in pixels.
+     * @param viewportHeight The height of the image in pixels.
+     */
+    static auto PixelAlignment(int viewportWidth, int viewportHeight) -> glm::mat4;
+
     glm::mat4 pixelAlignedProjection{1.0f};        //!< Same as orthogonalProjection, but with Direct3D 9 pixel alignment.
     glm::mat4 pixelAlignedProjectionFlipped{1.0f}; //!< Same as orthogonalProjectionFlipped, but with Direct3D 9 pixel alignment.
 

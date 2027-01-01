@@ -13,15 +13,21 @@ namespace MilkdropPreset {
 const glm::mat4 PresetState::orthogonalProjection = glm::ortho(-1.0f, 1.0f, 1.0f, -1.0f, -40.0f, 40.0f);
 const glm::mat4 PresetState::orthogonalProjectionFlipped = glm::ortho(-1.0f, 1.0f, -1.0f, 1.0f, -40.0f, 40.0f);
 
+auto PresetState::PixelAlignment(int viewportWidth, int viewportHeight) -> glm::mat4
+{
+    // Slightly less than half a pixel, so shapes ending exactly at the left or top border still cover the outermost pixels,
+    // and lines exactly on a pixel center stay in this pixel. Graphics cards round positions to 1/256 of a pixel, so this is
+    // the largest possible value: 0.499 would be rounded up to half a pixel.
+    constexpr float offset = 127.0f / 256.0f * 2.0f;
+    return glm::translate(glm::mat4(1.0f),
+                          glm::vec3(offset / static_cast<float>(viewportWidth),
+                                    -offset / static_cast<float>(viewportHeight),
+                                    0.0f));
+}
+
 void PresetState::UpdatePixelAlignedProjections()
 {
-    // Slightly less than half a pixel, so shapes ending exactly at the left or top border still cover the outermost pixels.
-    constexpr float offset = 0.499f * 2.0f;
-    auto const alignment = glm::translate(glm::mat4(1.0f),
-                                          glm::vec3(offset / static_cast<float>(renderContext.viewportSizeX),
-                                                    -offset / static_cast<float>(renderContext.viewportSizeY),
-                                                    0.0f));
-
+    auto const alignment = PixelAlignment(renderContext.viewportSizeX, renderContext.viewportSizeY);
     pixelAlignedProjection = alignment * orthogonalProjection;
     pixelAlignedProjectionFlipped = alignment * orthogonalProjectionFlipped;
 }

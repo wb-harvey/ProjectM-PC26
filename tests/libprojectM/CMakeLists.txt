@@ -48,6 +48,7 @@ add_executable(projectM-unittest
         MilkdropShaderCommentParsingTest.cpp
         MilkdropShaderPreprocessTest.cpp
         PCMTest.cpp
+        PixelAlignmentTest.cpp
         PresetFileParserTest.cpp
         ShadertoyCodeTest.cpp
         SpectrumTextureTest.cpp
