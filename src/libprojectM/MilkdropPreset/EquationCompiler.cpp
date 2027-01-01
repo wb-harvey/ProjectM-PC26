@@ -74,21 +74,43 @@ void ExecuteWhile(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
 }
 
 /**
+ * @brief Converts a number to a whole number without its sign, as MilkDrop does for the remainder.
+ *
+ * Decimals are cut off. Numbers too large for a signed 32-bit number, and NaN, become 2^31.
+ */
+auto Magnitude(PRJM_EVAL_F value) -> uint32_t
+{
+    constexpr uint32_t TooLarge{0x80000000U};
+    auto const magnitude = std::fabs(value);
+    return magnitude < static_cast<PRJM_EVAL_F>(TooLarge) ? static_cast<uint32_t>(magnitude) : TooLarge;
+}
+
+/**
+ * @brief Replaces prjm_eval_func_if(), also used for the ?: operator.
+ *
+ * In the expression library, only zero is false here. In MilkDrop, all values close to zero are, as in its other
+ * logical functions. NaN is false, too.
+ */
+void ExecuteIf(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+{
+    PRJM_EVAL_F conditionValue{};
+    PRJM_EVAL_F* condition = &conditionValue;
+    node->args[0]->func(node->args[0], &condition);
+
+    auto* const branch = node->args[std::fabs(*condition) >= CloseFactor ? 1 : 2];
+    branch->func(branch, result);
+}
+
+/**
  * @brief Calculates the remainder of two whole numbers.
  *
- * The smallest number divided by -1 has no valid result. The processor stops the program then, also if only the
- * remainder is needed. Values which are too large for a whole number are converted to the smallest one.
+ * MilkDrop ignores the signs of both numbers, so the result is never negative. The expression library keeps the sign of
+ * the first one.
  */
 auto Remainder(PRJM_EVAL_F value, PRJM_EVAL_F divisor) -> PRJM_EVAL_F
 {
-    using Integer = std::conditional<sizeof(PRJM_EVAL_F) == 4, int32_t, int64_t>::type;
-
-    auto const integerDivisor = static_cast<Integer>(divisor);
-    if (integerDivisor == 0 || integerDivisor == -1)
-    {
-        return 0;
-    }
-    return static_cast<PRJM_EVAL_F>(static_cast<Integer>(value) % integerDivisor);
+    auto const integerDivisor = Magnitude(divisor);
+    return integerDivisor != 0 ? static_cast<PRJM_EVAL_F>(Magnitude(value) % integerDivisor) : 0;
 }
 
 /**
@@ -102,7 +124,9 @@ void ExecuteModulo(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
     node->args[0]->func(node->args[0], &value);
     node->args[1]->func(node->args[1], &divisor);
 
-    **result = Remainder(*value, *divisor);
+    // MilkDrop calculates "-a % b" as "-(a % b)". The expression library applies the minus first.
+    auto const remainder = Remainder(*value, *divisor);
+    **result = node->args[0]->func == prjm_eval_func_neg ? -remainder : remainder;
 }
 
 /**
@@ -221,6 +245,10 @@ void ReplaceFunctions(projectm_eval_context* context)
         else if (function == prjm_eval_func_execute_while)
         {
             function = ExecuteWhile;
+        }
+        else if (function == prjm_eval_func_if)
+        {
+            function = ExecuteIf;
         }
         else if (function == prjm_eval_func_mod)
         {

@@ -44,7 +44,12 @@ TEST(EquationCompiler, NestedLoopsEnd)
 TEST(EquationCompiler, Modulo)
 {
     EXPECT_DOUBLE_EQ(Evaluate("a = 7.9 % 4;"), 3.0);
-    EXPECT_DOUBLE_EQ(Evaluate("a = -7; a = a % 4;"), -3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -7; a = a % 4;"), 3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = 7; a = -b % 4;"), -3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -7.9; a %= 4;"), 3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 7; b = -4.9; a = a % b;"), 3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -0.5; a = a % 3;"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 100000 * 30000; a = a % 7;"), 2.0); // Counts as 2^31.
     EXPECT_DOUBLE_EQ(Evaluate("a = 17; a %= 5;"), 2.0);
     EXPECT_DOUBLE_EQ(Evaluate("a = 17 % 0.5;"), 0.0);
 
@@ -52,6 +57,20 @@ TEST(EquationCompiler, Modulo)
     EXPECT_DOUBLE_EQ(Evaluate("a = 1e300 % -1;"), 0.0);
     EXPECT_DOUBLE_EQ(Evaluate("a = -1e300; b = -1; a = a % b;"), 0.0);
     EXPECT_DOUBLE_EQ(Evaluate("a = 1e300; a %= -1;"), 0.0);
+}
+
+TEST(EquationCompiler, If)
+{
+    EXPECT_DOUBLE_EQ(Evaluate("a = if(1, 5, 6);"), 5.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = if(0, 5, 6);"), 6.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = -1; a = if(b, 5, 6);"), 5.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = 0.000011; a = if(b, 5, 6);"), 5.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = 0.000009; a = if(b, 5, 6);"), 6.0);
+    EXPECT_DOUBLE_EQ(Evaluate("b = -0.000009; a = b ? 5 : 6;"), 6.0);
+
+    // Only one side is calculated, and the result can be assigned to.
+    EXPECT_DOUBLE_EQ(Evaluate("if(1, 0, a = 5);"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("if(1, a, b) = 9;"), 9.0);
 }
 
 TEST(EquationCompiler, Division)
