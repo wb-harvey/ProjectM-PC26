@@ -33,6 +33,8 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 - The points of the circular waveform have the same angles as in MilkDrop. The last one was a step short of the full circle.
 - Custom waves have the same brightness as in MilkDrop. Before, many were too bright: waves of dots had almost twice as
   many dots, lines had an extra point after each segment, and colors were not cut down to whole steps of 1/255.
+- Shaders with loops which end by setting a variable are compiled for Direct3D 11. Before, the compiler reported an infinite
+  loop, and "Milksplat - Impossible Geometry" and "Milksplat - Knot Theory" stayed black. OpenGL was not affected.
 - Lines exactly on a pixel center are drawn in this pixel, as in MilkDrop. Before, they were one pixel too low or too far to
   the right, and presets which store values in a row of pixels read an empty one: "Cleave - Mandala" was only circles.
 - Thick lines have the same position as in MilkDrop. The simple waveform was one pixel too high, and thick custom waves and

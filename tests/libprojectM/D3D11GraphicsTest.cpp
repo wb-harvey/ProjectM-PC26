@@ -983,6 +983,16 @@ TEST_F(D3D11GraphicsTest, PresetShaderLanguage)
                          "struct Data { float sum; };"),
                      green));
 
+    // The compiler reports this loop as infinite if it replaces branches with calculations.
+    EXPECT_TRUE(Near(Run("float sum = 0; int i = 0; bool first = true; bool live = true;\n"
+                         "while (live && (true)) {\n"
+                         "    if (!first) { i = i + 1; } first = false;\n"
+                         "    if (i <= 3) { } else { live = false; }\n"
+                         "    if (live) { if (i < 3) { sum += one; } if (sum > two) { sum -= two; } }\n"
+                         "}\n"
+                         "ret = float4(0, sum, 0, 1);"),
+                     green));
+
     // Errors
     EXPECT_TRUE(Translate("float4 Other() { return 1; }").empty());
     EXPECT_TRUE(Translate("void PS(out float4 ret) { ret = 1; }").empty());

@@ -391,8 +391,18 @@ auto CompileShader(const std::string& source, bool isVertexShader) -> CompiledSh
 
     ComPtr<ID3DBlob> code;
     ComPtr<ID3DBlob> messages;
-    auto const result = compiler.Compile(source.data(), source.size(), nullptr, nullptr, nullptr, "main",
-                                         target, flags, 0, &code, &messages);
+    auto const compile = [&](UINT compileFlags) {
+        return compiler.Compile(source.data(), source.size(), nullptr, nullptr, nullptr, "main",
+                                target, compileFlags, 0, code.ReleaseAndGetAddressOf(), messages.ReleaseAndGetAddressOf());
+    };
+    auto result = compile(flags);
+    if (FAILED(result) && messages &&
+        std::strstr(static_cast<const char*>(messages->GetBufferPointer()), "error X4029") != nullptr)
+    {
+        // "Infinite loop detected": the compiler also reports this for loops which end by setting a variable in a branch. It
+        // accepts them if it doesn't replace branches with calculations.
+        result = compile(flags | D3DCOMPILE_PREFER_FLOW_CONTROL);
+    }
     if (SUCCEEDED(result))
     {
         auto const* const bytes = static_cast<const uint8_t*>(code->GetBufferPointer());
