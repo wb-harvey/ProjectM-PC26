@@ -49,6 +49,9 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 - Dividing by zero in equations gives an infinite value, and `=` stores 0 for it, as in MilkDrop: `a = 1.5 - 0.2 / 0` is 0.
   Before, only the division was 0, and the result was 1.5. The same applies to negative powers of 0.
 - Too large results in equations stay at the largest possible number, as in MilkDrop. Before, they became infinite.
+- `+`, `-`, `*`, `/`, `sqr()` and `sqrt()` in equations calculate with 24 bits and cut off the rest, as in MilkDrop 2.
+  Before, they used 53 bits, as MilkDrop 3.37 does. Presets which add up many small steps, such as lines moving slowly
+  across the picture, take another course.
 - `%` and `%=` in equations ignore the signs of both numbers, as in MilkDrop: `-7 % 4` is 3. Before, it was -3.
 - `if()` and `?:` in equations count values closer to zero than 0.00001 as false, as in MilkDrop. Before, only 0 was false.
 - OpenGL turns the picture at a negative `zoom`, as Direct3D 11 and MilkDrop do. Before, the direction was wrong.

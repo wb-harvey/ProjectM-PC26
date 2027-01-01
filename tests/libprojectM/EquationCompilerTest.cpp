@@ -2,6 +2,7 @@
 
 #include <MilkdropPreset/EquationCompiler.hpp>
 
+#include <cmath>
 #include <limits>
 
 namespace EquationCompiler = libprojectM::MilkdropPreset::EquationCompiler;
@@ -122,6 +123,41 @@ TEST(EquationCompiler, LargeNumbers)
     EXPECT_DOUBLE_EQ(Evaluate("a = -1; loop(2000, b = a; a += b); a = a;"), -largest);
     EXPECT_DOUBLE_EQ(Evaluate("a = -1; loop(2000, a = a - (0 - a));"), -largest);
     EXPECT_DOUBLE_EQ(Evaluate("a = 1; loop(2000, a = a / 0.5);"), largest);
+}
+
+TEST(EquationCompiler, SinglePrecision)
+{
+    // Results have 24 bits, and the rest is cut off. Compared exactly, without the tolerance of EXPECT_DOUBLE_EQ.
+    double const step = std::ldexp(1.0, -23); // Between 1 and the next larger number.
+    double const below = 1.0 - step / 2;      // The next smaller number.
+    EXPECT_EQ(Evaluate("a = 1 / 3;"), 11184810.0 / 33554432.0);
+    EXPECT_EQ(Evaluate("a = -1 / 3;"), -11184810.0 / 33554432.0);
+    EXPECT_EQ(Evaluate("a = 2; a /= -3;"), -11184810.0 / 16777216.0);
+    EXPECT_EQ(Evaluate("a = sqrt(2);"), 11863283.0 / 8388608.0);
+    EXPECT_EQ(Evaluate("a = sqrt(-9);"), 3.0);
+    EXPECT_EQ(Evaluate("a = sqr(1 + 1 / 8388608);"), 1.0 + 2 * step);
+    EXPECT_EQ(Evaluate("a = 16777216; a = a + 1;"), 16777216.0);
+    EXPECT_EQ(Evaluate("a = 16777216; a += 3;"), 16777218.0);
+
+    // The exact result is a little smaller than the 53-bit one, which is a 24-bit number.
+    EXPECT_EQ(Evaluate("a = 1 - pow(2, -60);"), below);
+    EXPECT_EQ(Evaluate("a = pow(2, -60) - 1;"), -below);
+    EXPECT_EQ(Evaluate("a = -1; a += pow(2, -60);"), -below);
+    EXPECT_EQ(Evaluate("a = 1 + pow(2, -60);"), 1.0);
+    EXPECT_EQ(Evaluate("b = 0.99999999999999989; c = 1.0000000000000002; a = b * c;"), 1.0);
+    EXPECT_EQ(Evaluate("b = 1.0000000000000002; c = 0.99999999999999978; a = b * c;"), below);
+    EXPECT_EQ(Evaluate("b = 1.0000000000000002; c = -0.99999999999999978; a = b * c;"), -below);
+    EXPECT_EQ(Evaluate("b = 0.1; a = 1 / b;"), 10.0 - 8 * step);
+    EXPECT_EQ(Evaluate("b = -0.1; a = 1 / b;"), 8 * step - 10.0);
+    EXPECT_EQ(Evaluate("b = 1.5624999999999998; a = sqrt(b);"), 1.25 - step);
+
+    // Values which are only stored or returned by other functions keep 53 bits.
+    EXPECT_EQ(Evaluate("a = 0.1;"), 0.1);
+    EXPECT_EQ(Evaluate("b = 0.1; a = max(b, 0);"), 0.1);
+    EXPECT_EQ(Evaluate("b = 0.1; a = -b;"), -0.1);
+
+    // The rounding adds up.
+    EXPECT_LT(Evaluate("loop(100000, a = a + 0.0001);"), 9.999);
 }
 
 TEST(EquationCompiler, MemoryFunctions)

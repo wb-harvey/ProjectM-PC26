@@ -7,8 +7,9 @@ extern "C" {
 }
 
 #include <cmath>
-#include <limits>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 
 namespace libprojectM {
 namespace MilkdropPreset {
@@ -159,6 +160,55 @@ void ExecuteAssignment(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
 }
 
 /**
+ * @brief Cuts a result down to 24 bits, as in MilkDrop 2.
+ *
+ * MilkDrop 2 is a 32-bit program. Direct3D 9 switches the processor to 24-bit results there, and the expression library to
+ * cutting off instead of rounding. Variables still have 53 bits, so this only applies to calculated values. Presets which
+ * add up small steps, often hundreds per frame, look different with exact results.
+ *
+ * @param value The result, rounded to the nearest 53-bit number.
+ * @param error Returns the sign of the difference between the exact result and the value. Only called if the value has no
+ *              more than 24 bits, as it could have been rounded up to it.
+ */
+template<typename Error>
+auto CutToSinglePrecision(PRJM_EVAL_F value, Error error) -> PRJM_EVAL_F
+{
+    static_assert(sizeof(PRJM_EVAL_F) == sizeof(uint64_t), "Equations must use double precision.");
+    constexpr uint64_t LowestBit{uint64_t{1} << 29};
+
+    if (value == 0 || !std::isfinite(value))
+    {
+        return value;
+    }
+
+    uint64_t bits{};
+    std::memcpy(&bits, &value, sizeof(bits));
+    if ((bits & (LowestBit - 1)) != 0)
+    {
+        bits &= ~(LowestBit - 1);
+    }
+    else
+    {
+        auto const difference = error();
+        if (value > 0 ? difference < 0 : difference > 0)
+        {
+            bits -= LowestBit;
+        }
+    }
+    std::memcpy(&value, &bits, sizeof(bits));
+    return value;
+}
+
+auto Add(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F
+{
+    auto const sum = left + right;
+    return CutToSinglePrecision(sum, [=] {
+        auto const rightPart = sum - left;
+        return (left - (sum - rightPart)) + (right - rightPart);
+    });
+}
+
+/**
  * @brief Calculates with two values.
  *
  * Results which are too large stay at the largest number, as in MilkDrop. Only values which are infinite by themselves are
@@ -182,17 +232,21 @@ struct Operation
 
 struct Addition : Operation
 {
-    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return left + right; }
+    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return Add(left, right); }
 };
 
 struct Subtraction : Operation
 {
-    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return left - right; }
+    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return Add(left, -right); }
 };
 
 struct Multiplication : Operation
 {
-    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return left * right; }
+    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F
+    {
+        auto const product = left * right;
+        return CutToSinglePrecision(product, [=] { return std::fma(left, right, -product); });
+    }
 };
 
 /**
@@ -202,7 +256,14 @@ struct Multiplication : Operation
  */
 struct Division
 {
-    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return left / right; }
+    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F
+    {
+        auto const quotient = left / right;
+        return CutToSinglePrecision(quotient, [=] {
+            auto const remainder = std::fma(-quotient, right, left);
+            return right < 0 ? -remainder : remainder;
+        });
+    }
     static auto DividesByZero(PRJM_EVAL_F /*left*/, PRJM_EVAL_F right) -> bool { return right == 0; }
 };
 
@@ -267,6 +328,20 @@ void ExecuteSquare(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
     node->args[0]->func(node->args[0], &base);
 
     **result = Calculate<Multiplication>(*base, *base);
+}
+
+/**
+ * @brief Replaces prjm_eval_func_sqrt(). The sign is ignored, as in the expression library and in MilkDrop.
+ */
+void ExecuteSquareRoot(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+{
+    PRJM_EVAL_F squareValue{};
+    PRJM_EVAL_F* square = &squareValue;
+    node->args[0]->func(node->args[0], &square);
+
+    auto const magnitude = std::fabs(*square);
+    auto const root = std::sqrt(magnitude);
+    **result = CutToSinglePrecision(root, [=] { return std::fma(-root, root, magnitude); });
 }
 
 /**
@@ -397,6 +472,10 @@ void ReplaceFunctions(projectm_eval_context* context)
         else if (function == prjm_eval_func_sqr)
         {
             function = ExecuteSquare;
+        }
+        else if (function == prjm_eval_func_sqrt)
+        {
+            function = ExecuteSquareRoot;
         }
         else if (function == prjm_eval_func_memset)
         {
