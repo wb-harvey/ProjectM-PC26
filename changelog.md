@@ -46,6 +46,9 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
 - Warp shaders get exactly the same position in `uv` and `uv_orig` where nothing moves. Before, presets which use the
   direction of the motion got a random one there.
 - Dividing by very small numbers gives the same result as in MilkDrop. Before, it was 0 for all divisors below 0.00001.
+- Dividing by zero in equations gives an infinite value, and `=` stores 0 for it, as in MilkDrop: `a = 1.5 - 0.2 / 0` is 0.
+  Before, only the division was 0, and the result was 1.5. The same applies to negative powers of 0.
+- Too large results in equations stay at the largest possible number, as in MilkDrop. Before, they became infinite.
 - `%` and `%=` in equations ignore the signs of both numbers, as in MilkDrop: `-7 % 4` is 3. Before, it was -3.
 - `if()` and `?:` in equations count values closer to zero than 0.00001 as false, as in MilkDrop. Before, only 0 was false.
 - OpenGL turns the picture at a negative `zoom`, as Direct3D 11 and MilkDrop do. Before, the direction was wrong.

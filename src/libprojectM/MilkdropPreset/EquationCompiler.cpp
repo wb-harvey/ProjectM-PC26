@@ -7,8 +7,8 @@ extern "C" {
 }
 
 #include <cmath>
+#include <limits>
 #include <cstdint>
-#include <type_traits>
 
 namespace libprojectM {
 namespace MilkdropPreset {
@@ -143,42 +143,130 @@ void ExecuteModuloAssignment(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
 }
 
 /**
- * @brief Divides two numbers.
+ * @brief Replaces prjm_eval_func_set(), the = operator.
  *
- * The expression library returns zero for all divisors close to zero. MilkDrop divides by them, and presets rely on it with
- * quiet spectrum values. Results without a valid value are zero.
+ * MilkDrop stores zero if the value is infinite, NaN or too small for a normal number. Other operators and functions keep
+ * these values.
  */
-auto Quotient(PRJM_EVAL_F value, PRJM_EVAL_F divisor) -> PRJM_EVAL_F
+void ExecuteAssignment(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
 {
-    auto const quotient = divisor != 0 ? value / divisor : 0;
-    return std::isfinite(quotient) ? quotient : 0;
+    PRJM_EVAL_F assignedValue{};
+    PRJM_EVAL_F* value = &assignedValue;
+    node->args[0]->func(node->args[0], result);
+    node->args[1]->func(node->args[1], &value);
+
+    **result = std::isnormal(*value) ? *value : 0;
 }
 
 /**
- * @brief Replaces prjm_eval_func_div().
+ * @brief Calculates with two values.
+ *
+ * Results which are too large stay at the largest number, as in MilkDrop. Only values which are infinite by themselves are
+ * infinite, such as 1 / 0. The difference matters for the = operator.
  */
-void ExecuteDivision(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+template<typename Operation>
+auto Calculate(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F
+{
+    auto const value = Operation::Apply(left, right);
+    if (std::isinf(value) && std::isfinite(left) && std::isfinite(right) && !Operation::DividesByZero(left, right))
+    {
+        return std::copysign(std::numeric_limits<PRJM_EVAL_F>::max(), value);
+    }
+    return value;
+}
+
+struct Operation
+{
+    static auto DividesByZero(PRJM_EVAL_F /*left*/, PRJM_EVAL_F /*right*/) -> bool { return false; }
+};
+
+struct Addition : Operation
+{
+    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return left + right; }
+};
+
+struct Subtraction : Operation
+{
+    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return left - right; }
+};
+
+struct Multiplication : Operation
+{
+    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return left * right; }
+};
+
+/**
+ * The expression library returns zero for all divisors close to zero. MilkDrop divides by them, and presets rely on it with
+ * quiet spectrum values. Dividing by zero gives an infinite value or NaN for the rest of the expression, so "a = 1 - 1 / 0"
+ * stores 0, not 1.
+ */
+struct Division
+{
+    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return left / right; }
+    static auto DividesByZero(PRJM_EVAL_F /*left*/, PRJM_EVAL_F right) -> bool { return right == 0; }
+};
+
+/**
+ * Negative powers divide, so the same applies to them.
+ */
+struct Power
+{
+    static auto Apply(PRJM_EVAL_F left, PRJM_EVAL_F right) -> PRJM_EVAL_F { return std::pow(left, right); }
+    static auto DividesByZero(PRJM_EVAL_F left, PRJM_EVAL_F /*right*/) -> bool { return left == 0; }
+};
+
+/**
+ * @brief Replaces the functions for +, -, *, / and ^.
+ */
+template<typename Operation>
+void ExecuteOperator(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
 {
     PRJM_EVAL_F values[2]{};
-    PRJM_EVAL_F* value = &values[0];
-    PRJM_EVAL_F* divisor = &values[1];
-    node->args[0]->func(node->args[0], &value);
-    node->args[1]->func(node->args[1], &divisor);
+    PRJM_EVAL_F* left = &values[0];
+    PRJM_EVAL_F* right = &values[1];
+    node->args[0]->func(node->args[0], &left);
+    node->args[1]->func(node->args[1], &right);
 
-    **result = Quotient(*value, *divisor);
+    **result = Calculate<Operation>(*left, *right);
 }
 
 /**
- * @brief Replaces prjm_eval_func_div_op().
+ * @brief Replaces the functions for +=, -=, *=, /= and ^=.
  */
-void ExecuteDivisionAssignment(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+template<typename Operation>
+void ExecuteAssignmentOperator(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
 {
-    PRJM_EVAL_F divisorValue{};
-    PRJM_EVAL_F* divisor = &divisorValue;
+    PRJM_EVAL_F rightValue{};
+    PRJM_EVAL_F* right = &rightValue;
     node->args[0]->func(node->args[0], result);
-    node->args[1]->func(node->args[1], &divisor);
+    node->args[1]->func(node->args[1], &right);
 
-    **result = Quotient(**result, *divisor);
+    **result = Calculate<Operation>(**result, *right);
+}
+
+/**
+ * @brief Replaces prjm_eval_func_exp().
+ */
+void ExecuteExponential(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+{
+    PRJM_EVAL_F exponentValue{};
+    PRJM_EVAL_F* exponent = &exponentValue;
+    node->args[0]->func(node->args[0], &exponent);
+
+    auto const value = std::exp(*exponent);
+    **result = std::isinf(value) && std::isfinite(*exponent) ? std::numeric_limits<PRJM_EVAL_F>::max() : value;
+}
+
+/**
+ * @brief Replaces prjm_eval_func_sqr().
+ */
+void ExecuteSquare(prjm_eval_exptreenode* node, PRJM_EVAL_F** result)
+{
+    PRJM_EVAL_F baseValue{};
+    PRJM_EVAL_F* base = &baseValue;
+    node->args[0]->func(node->args[0], &base);
+
+    **result = Calculate<Multiplication>(*base, *base);
 }
 
 /**
@@ -258,13 +346,57 @@ void ReplaceFunctions(projectm_eval_context* context)
         {
             function = ExecuteModuloAssignment;
         }
+        else if (function == prjm_eval_func_set)
+        {
+            function = ExecuteAssignment;
+        }
+        else if (function == prjm_eval_func_add)
+        {
+            function = ExecuteOperator<Addition>;
+        }
+        else if (function == prjm_eval_func_add_op)
+        {
+            function = ExecuteAssignmentOperator<Addition>;
+        }
+        else if (function == prjm_eval_func_sub)
+        {
+            function = ExecuteOperator<Subtraction>;
+        }
+        else if (function == prjm_eval_func_sub_op)
+        {
+            function = ExecuteAssignmentOperator<Subtraction>;
+        }
+        else if (function == prjm_eval_func_mul)
+        {
+            function = ExecuteOperator<Multiplication>;
+        }
+        else if (function == prjm_eval_func_mul_op)
+        {
+            function = ExecuteAssignmentOperator<Multiplication>;
+        }
         else if (function == prjm_eval_func_div)
         {
-            function = ExecuteDivision;
+            function = ExecuteOperator<Division>;
         }
         else if (function == prjm_eval_func_div_op)
         {
-            function = ExecuteDivisionAssignment;
+            function = ExecuteAssignmentOperator<Division>;
+        }
+        else if (function == prjm_eval_func_pow)
+        {
+            function = ExecuteOperator<Power>;
+        }
+        else if (function == prjm_eval_func_pow_op)
+        {
+            function = ExecuteAssignmentOperator<Power>;
+        }
+        else if (function == prjm_eval_func_exp)
+        {
+            function = ExecuteExponential;
+        }
+        else if (function == prjm_eval_func_sqr)
+        {
+            function = ExecuteSquare;
         }
         else if (function == prjm_eval_func_memset)
         {

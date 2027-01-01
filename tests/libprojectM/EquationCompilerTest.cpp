@@ -2,6 +2,8 @@
 
 #include <MilkdropPreset/EquationCompiler.hpp>
 
+#include <limits>
+
 namespace EquationCompiler = libprojectM::MilkdropPreset::EquationCompiler;
 
 namespace {
@@ -84,8 +86,42 @@ TEST(EquationCompiler, Division)
     EXPECT_NEAR(Evaluate("b = 0.0000001; a = pow(b, 1.81) / pow(b, 1.8);"), 0.8511, 0.0001);
 
     EXPECT_DOUBLE_EQ(Evaluate("a = 5; b = 0; a = a / b;"), 0.0);
-    EXPECT_DOUBLE_EQ(Evaluate("a = 5; a /= 0;"), 0.0);
-    EXPECT_DOUBLE_EQ(Evaluate("b = 1e-300; a = 1e300 / b;"), 0.0);
+}
+
+TEST(EquationCompiler, DivisionByZero)
+{
+    // The result stays infinite or NaN until it is stored with "=".
+    EXPECT_DOUBLE_EQ(Evaluate("a = 7; a = 1.5 - 0.2 / b;"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 3 + 0 / b;"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = min(1 / b, 7);"), 7.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = max(-1 / b, -7);"), -7.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = if(1 / b, 1, 2);"), 1.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = if(0 / b, 1, 2);"), 2.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1 / (1 / b) + 3;"), 3.0);
+    EXPECT_DOUBLE_EQ(Evaluate("c = 5; c /= b; a = min(c, 7);"), 7.0);
+    EXPECT_DOUBLE_EQ(Evaluate("c = 5; c /= b; c = c + 1; a = c + 2;"), 2.0);
+    EXPECT_DOUBLE_EQ(Evaluate("megabuf(5) = 1 / b; a = megabuf(5) + 1;"), 1.0);
+
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1 + pow(b, -1);"), 0.0);
+    EXPECT_DOUBLE_EQ(Evaluate("a = min(pow(b, -1), 7);"), 7.0);
+    EXPECT_DOUBLE_EQ(Evaluate("c = -2; a = 1 + pow(c, 0.5);"), 0.0);
+    EXPECT_NEAR(Evaluate("c = 0.000001; a = pow(c, -1);"), 1000000.0, 0.001);
+}
+
+TEST(EquationCompiler, LargeNumbers)
+{
+    // Too large results are not infinite, so they are stored.
+    constexpr double largest = std::numeric_limits<double>::max();
+    EXPECT_DOUBLE_EQ(Evaluate("b = 1000; a = exp(b);"), largest);
+    EXPECT_DOUBLE_EQ(Evaluate("b = 10; a = pow(b, 400);"), largest);
+    EXPECT_DOUBLE_EQ(Evaluate("b = -1e200; a = sqr(b);"), largest);
+    EXPECT_DOUBLE_EQ(Evaluate("b = -10; a = b ^ 401;"), -largest);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1; loop(2000, a = a * 2);"), largest);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1; loop(2000, a *= 2); a = a;"), largest);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1; loop(2000, a = a + a);"), largest);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -1; loop(2000, b = a; a += b); a = a;"), -largest);
+    EXPECT_DOUBLE_EQ(Evaluate("a = -1; loop(2000, a = a - (0 - a));"), -largest);
+    EXPECT_DOUBLE_EQ(Evaluate("a = 1; loop(2000, a = a / 0.5);"), largest);
 }
 
 TEST(EquationCompiler, MemoryFunctions)
