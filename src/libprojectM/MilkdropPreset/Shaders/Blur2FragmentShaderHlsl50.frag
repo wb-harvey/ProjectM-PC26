@@ -33,8 +33,9 @@ float4 main(float2 fragment_texture : TEXCOORD) : SV_Target
     blur.xyz *= w_div;
 
     // tone it down at the edges (only happens on 1st X pass!)
-    float t = min(min(fragment_texture.x, fragment_texture.y),
-    1.0 - max(fragment_texture.x, fragment_texture.y));
+    // Milkdrop has no half-pixel offset here, so the first row and column are exactly at 0.
+    float2 edge = fragment_texture.xy - 0.5 * float2(abs(ddx(fragment_texture.x)), abs(ddy(fragment_texture.y)));
+    float t = max(0.0, min(min(edge.x, edge.y), 1.0 - max(edge.x, edge.y)));
     t = sqrt(t);
     t = edge_darken_c1 + edge_darken_c2 * clamp(t * edge_darken_c3, 0.0, 1.0);
     blur.xyz *= t;

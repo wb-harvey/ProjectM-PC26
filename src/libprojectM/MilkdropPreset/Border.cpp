@@ -62,6 +62,13 @@ void Border::Draw(const PerFrameContext& presetPerFrameContext)
             float innerRadius = (border == 0) ? 1.0f - outerBorderSize : 1.0f - outerBorderSize - innerBorderSize;
             float outerRadius = (border == 0) ? 1.0f : 1.0f - outerBorderSize;
 
+            // A border ending exactly at the edge of the image misses the top row of pixels because of the pixel alignment,
+            // so draw it a bit beyond the edge. A border without a width must stay invisible.
+            if (outerRadius == 1.0f && innerRadius < 1.0f)
+            {
+                outerRadius = 1.1f;
+            }
+
              m_borderMesh.Vertices().Set({{outerRadius, outerRadius},
                                                      {outerRadius, -outerRadius},
                                                      {-outerRadius, outerRadius},

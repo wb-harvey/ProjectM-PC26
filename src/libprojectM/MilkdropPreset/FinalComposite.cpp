@@ -397,6 +397,10 @@ void FinalComposite::ApplyHueShaderColors(const PresetState& presetState)
         }
     }
 
+    // Milkdrop calculates the colors on a grid which is shifted by half a pixel.
+    float const offsetX = 0.5f / static_cast<float>(presetState.renderContext.viewportSizeX);
+    float const offsetY = 0.5f / static_cast<float>(presetState.renderContext.viewportSizeY);
+
     // Interpolate and apply to all grid vertices.
     auto& vertices = m_compositeMesh.Vertices();
     auto& colors = m_compositeMesh.Colors();
@@ -406,8 +410,8 @@ void FinalComposite::ApplyHueShaderColors(const PresetState& presetState)
         for (int gridX = 0; gridX < compositeGridWidth; gridX++)
         {
             auto vertexIndex = gridX + gridY * compositeGridWidth;
-            float x = vertices[vertexIndex].X() * 0.5f + 0.5f;
-            float y = vertices[vertexIndex].Y() * 0.5f + 0.5f;
+            float x = vertices[vertexIndex].X() * 0.5f + 0.5f - offsetX;
+            float y = vertices[vertexIndex].Y() * 0.5f + 0.5f + offsetY;
 
             std::array<float, 3> color{{1.0f, 1.0f, 1.0f}};
             for (int col = 0; col < 3; col++)
@@ -416,6 +420,9 @@ void FinalComposite::ApplyHueShaderColors(const PresetState& presetState)
                              shade[1][col] * (1 - x) * (y) +
                              shade[2][col] * (x) * (1 - y) +
                              shade[3][col] * (1 - x) * (1 - y);
+
+                // As in Milkdrop, colors are cut down to 8 bits. Presets which multiply hue_shader strongly rely on it.
+                color[col] = static_cast<float>(static_cast<int>(color[col] * 255.0f)) / 255.0f;
             }
 
             colors[vertexIndex] = {color[0],

@@ -37,6 +37,10 @@ fork's own changes were carried over to it. Pictures of more than 900 presets we
   shape outlines were half a pixel too narrow.
 - The colors of shapes, borders, motion vectors and the simple waveform are cut down to whole steps of 1/255, as in
   MilkDrop. Before, shapes with a low opacity became too strong over time.
+- The outer border covers the top row of pixels. Before, the blur spread the wrong colors of this row.
+- The darkened edges of the blur textures start exactly at the first row and column, as in MilkDrop.
+- The `hue_shader` colors are cut down to whole steps of 1/255 and shifted by half a pixel, as in MilkDrop. Presets which
+  multiply them strongly had shifted color fields.
 - The wobbling motion of the `warp` value is not upside down anymore. This changes most presets a little.
 - The `ang` value in warp shaders is not upside down anymore. It was already correct in composite shaders and in per-pixel
   code.
